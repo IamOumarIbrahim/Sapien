@@ -1,0 +1,33 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "World/SapienClock.h"
+#include "SapienClockSubsystem.generated.h"
+
+/** Owns the one clock of the running game world and advances it. */
+UCLASS()
+class SAPIEN_API USapienClockSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	FSapienClock Clock;
+
+	virtual void Tick(float DeltaTime) override
+	{
+		Super::Tick(DeltaTime);
+		Clock.Advance(DeltaTime);
+	}
+
+	virtual TStatId GetStatId() const override
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(USapienClockSubsystem, STATGROUP_Tickables);
+	}
+
+protected:
+	virtual bool DoesSupportWorldType(const EWorldType::Type Type) const override
+	{
+		return Type == EWorldType::Game || Type == EWorldType::PIE;
+	}
+};

@@ -53,6 +53,14 @@ protected:
 	/** Input mapping context setup */
 	virtual void SetupInputComponent() override;
 
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Debug overlay, valid only while shown */
+	TSharedPtr<class SWidget> DebugPanel;
+
+	void ToggleDebugPanel();
+	void HideDebugPanel();
+
 	/** Returns true if the player should use UMG touch controls */
 	bool ShouldUseTouchControls() const;
 };

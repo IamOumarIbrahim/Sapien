@@ -1,0 +1,51 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "SapienClock.generated.h"
+
+UENUM()
+enum class ESapienSeason : uint8 { Spring, Summer, Autumn, Winter };
+
+/** Order is the order of the lunar cycle. */
+UENUM()
+enum class ESapienMoonPhase : uint8 { NewMoon, Waxing, FullMoon, Waning };
+
+UENUM()
+enum class EWeatherType : uint8 { Clear, Rain, Snow, Sunny, Cloudy, Foggy };
+
+UENUM()
+enum class EDisasterType : uint8 { None, Eruption, Earthquake, Flood, Drought };
+
+/** Plain C++ world clock. Values should be checked against data/world.json. */
+struct SAPIEN_API FSapienClock
+{
+	static constexpr double DaySeconds = 15.0 * 60.0;
+	static constexpr double SeasonSeconds = 60.0 * 60.0;
+	static constexpr double MoonCycleSeconds = 4.0 * DaySeconds; // 4 GAME days (1 day = 25% of cycle)
+
+	double Elapsed = 0.0;
+	EWeatherType Weather = EWeatherType::Clear;
+
+	void Advance(double Seconds) { Elapsed += Seconds; }
+
+	double GetDayFraction() const { return FMath::Fmod(Elapsed, DaySeconds) / DaySeconds; }
+	bool IsDay() const { return GetDayFraction() < 0.5; }
+	/** The cycle starts at 06:00, so day is 06:00 to 18:00. */
+	double GetGameHour() const { return FMath::Fmod(6.0 + GetDayFraction() * 24.0, 24.0); }
+
+	ESapienSeason GetSeason() const;
+	ESapienMoonPhase GetMoonPhase() const;
+	/** Skips whole days, so the time of day is kept. The season can change. */
+	void SkipToMoonPhase(ESapienMoonPhase Phase);
+
+	float GetVisibility() const;
+	float GetTemperature() const;
+	float GetMoonSkyLight() const;
+	float GetTideLevel() const;
+
+	float GetRainOrSnowChance() const { return IsDay() ? 0.f : 10.f; }
+	float GetSunburnRisk() const { return Weather == EWeatherType::Sunny ? 15.f : 0.f; }
+	bool SlowsMovement() const { return Weather == EWeatherType::Snow; }
+	bool HasMist() const { return Weather == EWeatherType::Foggy; }
+	bool BlocksDirectSun() const { return Weather != EWeatherType::Sunny && Weather != EWeatherType::Clear; }
+};
