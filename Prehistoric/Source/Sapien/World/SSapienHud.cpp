@@ -11,6 +11,80 @@ void SSapienHud::Construct(const FArguments& InArgs, ASapienCharacter* InCharact
 	Character = InCharacter;
 	SetVisibility(EVisibility::SelfHitTestInvisible);
 
+	TSharedRef<SVerticalBox> LeftCol = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return (C && C->MaxHealthBar > 0.f) ? C->HealthBar / C->MaxHealthBar : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Health: %.1f / %.0f"), C->HealthBar, C->MaxHealthBar)) : FText::FromString(TEXT("Health: --")); },
+				FLinearColor(0.90f, 0.20f, 0.20f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return (C && C->MaxFoodBar > 0.f) ? C->FoodBar / C->MaxFoodBar : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Food: %.1f / %.0f"), C->FoodBar, C->MaxFoodBar)) : FText::FromString(TEXT("Food: --")); },
+				FLinearColor(0.85f, 0.55f, 0.15f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return (C && C->MaxThirstBar > 0.f) ? C->ThirstBar / C->MaxThirstBar : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Thirst: %.1f / %.0f"), C->ThirstBar, C->MaxThirstBar)) : FText::FromString(TEXT("Thirst: --")); },
+				FLinearColor(0.20f, 0.65f, 0.95f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return (C && C->MaxFatigueBar > 0.f) ? C->FatigueBar / C->MaxFatigueBar : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Fatigue: %.1f / %.0f"), C->FatigueBar, C->MaxFatigueBar)) : FText::FromString(TEXT("Fatigue: --")); },
+				FLinearColor(0.75f, 0.45f, 0.90f))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return (C && C->MaxStaminaBar > 0.f) ? C->StaminaBar / C->MaxStaminaBar : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Stamina: %.1f / %.0f"), C->StaminaBar, C->MaxStaminaBar)) : FText::FromString(TEXT("Stamina: --")); },
+				FLinearColor(0.25f, 0.85f, 0.35f))
+		];
+
+	TSharedRef<SVerticalBox> RightCol = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return (C && C->MaxOxygenBar > 0.f) ? C->OxygenBar / C->MaxOxygenBar : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Oxygen: %.1f / %.0f"), C->OxygenBar, C->MaxOxygenBar)) : FText::FromString(TEXT("Oxygen: --")); },
+				FLinearColor(0.30f, 0.90f, 0.95f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return C ? C->HygieneBar / 100.f : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Hygiene: %.1f / 100"), C->HygieneBar)) : FText::FromString(TEXT("Hygiene: --")); },
+				FLinearColor(0.50f, 0.85f, 0.75f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return C ? C->GutHealthBar / 100.f : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Gut Health: %.1f / 100"), C->GutHealthBar)) : FText::FromString(TEXT("Gut Health: --")); },
+				FLinearColor(0.65f, 0.80f, 0.25f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return C ? C->SanityBar / 100.f : 0.f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Sanity: %.1f / 100"), C->SanityBar)) : FText::FromString(TEXT("Sanity: --")); },
+				FLinearColor(0.95f, 0.85f, 0.30f))
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			MakeBar(
+				[this]() -> TOptional<float> { const auto* C = Character.Get(); return C ? (C->BodyTemp - 30.f) / 12.f : 0.5f; },
+				[this]() { const auto* C = Character.Get(); return C ? FText::FromString(FString::Printf(TEXT("Body Temp: %.1f C"), C->BodyTemp)) : FText::FromString(TEXT("Body Temp: --")); },
+				FLinearColor(0.95f, 0.45f, 0.30f))
+		];
+
 	ChildSlot
 	.HAlign(HAlign_Left)
 	.VAlign(VAlign_Bottom)
@@ -19,172 +93,29 @@ void SSapienHud::Construct(const FArguments& InArgs, ASapienCharacter* InCharact
 		SNew(SBorder)
 		.Padding(8)
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
-			[
-				SNew(STextBlock).Text(this, &SSapienHud::GetFoodText)
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
-			[
-				SNew(SBox)
-				.WidthOverride(220.f)
-				.HeightOverride(16.f)
-				[
-					SNew(SProgressBar)
-					.Percent(this, &SSapienHud::GetFoodPercent)
-					.FillColorAndOpacity(FLinearColor(0.85f, 0.55f, 0.15f))
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
-			[
-				SNew(STextBlock).Text(this, &SSapienHud::GetThirstText)
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
-			[
-				SNew(SBox)
-				.WidthOverride(220.f)
-				.HeightOverride(16.f)
-				[
-					SNew(SProgressBar)
-					.Percent(this, &SSapienHud::GetThirstPercent)
-					.FillColorAndOpacity(FLinearColor(0.20f, 0.65f, 0.95f))
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
-			[
-				SNew(STextBlock).Text(this, &SSapienHud::GetFatigueText)
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
-			[
-				SNew(SBox)
-				.WidthOverride(220.f)
-				.HeightOverride(16.f)
-				[
-					SNew(SProgressBar)
-					.Percent(this, &SSapienHud::GetFatiguePercent)
-					.FillColorAndOpacity(FLinearColor(0.75f, 0.45f, 0.90f))
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
-			[
-				SNew(STextBlock).Text(this, &SSapienHud::GetStaminaText)
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)
-			[
-				SNew(SBox)
-				.WidthOverride(220.f)
-				.HeightOverride(16.f)
-				[
-					SNew(SProgressBar)
-					.Percent(this, &SSapienHud::GetStaminaPercent)
-					.FillColorAndOpacity(FLinearColor(0.25f, 0.85f, 0.35f))
-				]
-			]
-			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)
-			[
-				SNew(STextBlock).Text(this, &SSapienHud::GetOxygenText)
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBox)
-				.WidthOverride(220.f)
-				.HeightOverride(16.f)
-				[
-					SNew(SProgressBar)
-					.Percent(this, &SSapienHud::GetOxygenPercent)
-					.FillColorAndOpacity(FLinearColor(0.30f, 0.90f, 0.95f))
-				]
-			]
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 12, 0)[ LeftCol ]
+			+ SHorizontalBox::Slot().AutoWidth()[ RightCol ]
 		]
 	];
 }
 
-TOptional<float> SSapienHud::GetFoodPercent() const
+TSharedRef<SWidget> SSapienHud::MakeBar(TFunction<TOptional<float>()> PercentFn, TFunction<FText()> TextFn, FLinearColor Color)
 {
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return Char->MaxFoodBar > 0.f ? Char->FoodBar / Char->MaxFoodBar : 0.f;
-	}
-	return 0.f;
-}
-
-FText SSapienHud::GetFoodText() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return FText::FromString(FString::Printf(TEXT("Food: %.1f / %.0f"), Char->FoodBar, Char->MaxFoodBar));
-	}
-	return FText::FromString(TEXT("Food: --"));
-}
-
-TOptional<float> SSapienHud::GetThirstPercent() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return Char->MaxThirstBar > 0.f ? Char->ThirstBar / Char->MaxThirstBar : 0.f;
-	}
-	return 0.f;
-}
-
-FText SSapienHud::GetThirstText() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return FText::FromString(FString::Printf(TEXT("Thirst: %.1f / %.0f"), Char->ThirstBar, Char->MaxThirstBar));
-	}
-	return FText::FromString(TEXT("Thirst: --"));
-}
-
-TOptional<float> SSapienHud::GetFatiguePercent() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return Char->MaxFatigueBar > 0.f ? Char->FatigueBar / Char->MaxFatigueBar : 0.f;
-	}
-	return 0.f;
-}
-
-FText SSapienHud::GetFatigueText() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return FText::FromString(FString::Printf(TEXT("Fatigue: %.1f / %.0f"), Char->FatigueBar, Char->MaxFatigueBar));
-	}
-	return FText::FromString(TEXT("Fatigue: --"));
-}
-
-TOptional<float> SSapienHud::GetStaminaPercent() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return Char->MaxStaminaBar > 0.f ? Char->StaminaBar / Char->MaxStaminaBar : 0.f;
-	}
-	return 0.f;
-}
-
-FText SSapienHud::GetStaminaText() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return FText::FromString(FString::Printf(TEXT("Stamina: %.1f / %.0f"), Char->StaminaBar, Char->MaxStaminaBar));
-	}
-	return FText::FromString(TEXT("Stamina: --"));
-}
-
-TOptional<float> SSapienHud::GetOxygenPercent() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return Char->MaxOxygenBar > 0.f ? Char->OxygenBar / Char->MaxOxygenBar : 0.f;
-	}
-	return 0.f;
-}
-
-FText SSapienHud::GetOxygenText() const
-{
-	if (const ASapienCharacter* Char = Character.Get())
-	{
-		return FText::FromString(FString::Printf(TEXT("Oxygen: %.1f / %.0f"), Char->OxygenBar, Char->MaxOxygenBar));
-	}
-	return FText::FromString(TEXT("Oxygen: --"));
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 2)
+		[
+			SNew(STextBlock).Text_Lambda([TextFn]() { return TextFn(); })
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBox)
+			.WidthOverride(170.f)
+			.HeightOverride(12.f)
+			[
+				SNew(SProgressBar)
+				.Percent_Lambda([PercentFn]() { return PercentFn(); })
+				.FillColorAndOpacity(Color)
+			]
+		];
 }

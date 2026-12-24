@@ -120,7 +120,7 @@ void ASapienCharacter::DoMove(float Right, float Forward)
 
 void ASapienCharacter::DoJumpStart()
 {
-	if (GetFatigueState() == EFatigueState::Collapsed)
+	if (GetFatigueState() == EFatigueState::Collapsed || InventorySlotsUsed >= MaxInventorySlots)
 	{
 		return;
 	}
@@ -139,9 +139,11 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	float Mult = 1.f;
+	const USapienClockSubsystem* ClockSub = nullptr;
 	if (const UWorld* World = GetWorld())
 	{
-		if (const USapienClockSubsystem* ClockSub = World->GetSubsystem<USapienClockSubsystem>())
+		ClockSub = World->GetSubsystem<USapienClockSubsystem>();
+		if (ClockSub)
 		{
 			Mult = ClockSub->Clock.GetDifficultyMultiplier();
 		}
@@ -179,9 +181,121 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		}
 	}
 
-	FoodBar = FMath::Clamp(FoodBar - FoodDrainPerSec * Mult * DeltaSeconds, 0.f, MaxFoodBar);
-	ThirstBar = FMath::Clamp(ThirstBar - ThirstDrainPerSec * Mult * DeltaSeconds, 0.f, MaxThirstBar);
-	FatigueBar = FMath::Clamp(FatigueBar - FatigueDrainPerSec * Mult * DeltaSeconds, 0.f, MaxFatigueBar);
+	// Encumbrance modifiers
+	const bool bOverCap = InventorySlotsUsed > MaxInventorySlots;
+	const bool bOverburdened = InventorySlotsUsed == MaxInventorySlots;
+	const bool bEncumbered = InventorySlotsUsed >= 20 && InventorySlotsUsed < MaxInventorySlots;
+	const float EncWalkMult = bOverCap ? 0.40f : bOverburdened ? 0.65f : bEncumbered ? 0.90f : 1.0f;
+	const float EncRunMult = bEncumbered ? 0.85f : 1.0f;
+	const float EncStamCostMult = (bOverburdened || bOverCap) ? 1.30f : bEncumbered ? 1.15f : 1.0f;
+	const float EncFatigueMult = bOverCap ? 1.50f : bOverburdened ? 1.30f : bEncumbered ? 1.15f : 1.0f;
+	const bool bEncCanSprint = !bOverburdened && !bOverCap;
+
+	// Hygiene, Gut Health, Sanity, Body Temp tick
+	const UCharacterMovementComponent* MoveConst = GetCharacterMovement();
+	const float SpeedNow = MoveConst ? MoveConst->Velocity.Size2D() : 0.f;
+	const bool bSwimmingNow = MoveConst && MoveConst->IsSwimming();
+	if (bSwimmingNow)
+	{
+		HygieneBar = FMath::Clamp(HygieneBar + (20.f / 60.f) * DeltaSeconds, 0.f, 100.f);
+	}
+	else
+	{
+		float HygDrain = 5.f / 900.f;
+		if (SpeedNow > 350.f) HygDrain += 5.f / 300.f;
+		HygieneBar = FMath::Clamp(HygieneBar - HygDrain * Mult * DeltaSeconds, 0.f, 100.f);
+	}
+
+	if (HygieneBar <= 0.f)
+	{
+		GutHealthBar = FMath::Clamp(GutHealthBar - (5.f / 600.f) * DeltaSeconds, 0.f, 100.f);
+		SanityBar = FMath::Clamp(SanityBar - (10.f / 600.f) * DeltaSeconds, 0.f, 100.f);
+	}
+	else if (HygieneBar <= 30.f)
+	{
+		SanityBar = FMath::Clamp(SanityBar - (5.f / 600.f) * DeltaSeconds, 0.f, 100.f);
+	}
+
+	if (FoodBar < 25.f || ThirstBar < 25.f || FatigueBar < 25.f)
+	{
+		SanityBar = FMath::Clamp(SanityBar - (5.f / 300.f) * Mult * DeltaSeconds, 0.f, 100.f);
+	}
+
+	float ExtraFoodMult = 1.0f;
+	float ExtraThirstMult = 1.0f;
+	float ExtraFatigueMult = EncFatigueMult;
+	float ExtraStamRegenMult = 1.0f;
+	float ExtraWalkMult = EncWalkMult;
+	bool bExtraCanSprint = bEncCanSprint;
+
+	if (ClockSub)
+	{
+		const FSapienClock& C = ClockSub->Clock;
+		if (!C.IsDay() && C.GetMoonPhase() == ESapienMoonPhase::NewMoon)
+		{
+			SanityBar = FMath::Clamp(SanityBar - (10.f / 300.f) * Mult * DeltaSeconds, 0.f, 100.f);
+		}
+		float TempShift = 0.f;
+		if (C.Weather == EWeatherType::Rain || C.Weather == EWeatherType::Snow) TempShift -= 2.0f / 300.f;
+		else if (C.Weather == EWeatherType::Sunny && C.IsDay()) TempShift += 1.5f / 300.f;
+		else if (!C.IsDay() || C.GetSeason() == ESapienSeason::Winter) TempShift -= 1.5f / 300.f;
+		BodyTemp = FMath::Clamp(BodyTemp + TempShift * DeltaSeconds, 30.0f, 42.0f);
+	}
+
+	if (GutHealthBar <= 15.f)
+	{
+		ThirstBar = FMath::Clamp(ThirstBar - (5.f / 60.f) * DeltaSeconds, 0.f, MaxThirstBar);
+		FatigueBar = FMath::Clamp(FatigueBar - (10.f / 300.f) * DeltaSeconds, 0.f, MaxFatigueBar);
+		HealthBar = FMath::Clamp(HealthBar - (1.f / 60.f) * DeltaSeconds, 0.f, MaxHealthBar);
+	}
+	else if (GutHealthBar <= 40.f)
+	{
+		ExtraStamRegenMult *= 0.85f;
+	}
+
+	if (SanityBar <= 0.f)
+	{
+		bExtraCanSprint = false;
+		ExtraWalkMult *= 0.75f;
+		HealthBar = FMath::Clamp(HealthBar - (5.f / 300.f) * DeltaSeconds, 0.f, MaxHealthBar);
+	}
+	else if (SanityBar <= 15.f)
+	{
+		ExtraFatigueMult *= 1.25f;
+	}
+	else if (SanityBar <= 40.f)
+	{
+		ExtraStamRegenMult *= 0.90f;
+	}
+
+	if (BodyTemp <= 33.0f)
+	{
+		bExtraCanSprint = false;
+		ExtraFoodMult *= 1.50f;
+		ExtraWalkMult *= 0.70f;
+		HealthBar = FMath::Clamp(HealthBar - (2.f / 60.f) * DeltaSeconds, 0.f, MaxHealthBar);
+	}
+	else if (BodyTemp <= 35.0f)
+	{
+		ExtraFoodMult *= 1.25f;
+		ExtraWalkMult *= 0.90f;
+	}
+	else if (BodyTemp >= 40.0f)
+	{
+		bExtraCanSprint = false;
+		ExtraThirstMult *= 1.60f;
+		ExtraFatigueMult *= 1.30f;
+		HealthBar = FMath::Clamp(HealthBar - (2.f / 60.f) * DeltaSeconds, 0.f, MaxHealthBar);
+	}
+	else if (BodyTemp >= 38.5f)
+	{
+		ExtraThirstMult *= 1.30f;
+		ExtraStamRegenMult *= 0.85f;
+	}
+
+	FoodBar = FMath::Clamp(FoodBar - FoodDrainPerSec * Mult * ExtraFoodMult * DeltaSeconds, 0.f, MaxFoodBar);
+	ThirstBar = FMath::Clamp(ThirstBar - ThirstDrainPerSec * Mult * ExtraThirstMult * DeltaSeconds, 0.f, MaxThirstBar);
+	FatigueBar = FMath::Clamp(FatigueBar - FatigueDrainPerSec * Mult * ExtraFatigueMult * DeltaSeconds, 0.f, MaxFatigueBar);
 
 	const EFatigueState FatigueState = GetFatigueState();
 	const float MaxStamMult = FatigueState == EFatigueState::Collapsed ? 0.50f : FatigueState == EFatigueState::Exhausted ? 0.70f : FatigueState == EFatigueState::Tired ? 0.85f : 1.0f;
@@ -197,9 +311,9 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		Move->NavAgentProps.bCanCrouch = true;
-		const bool bCanSprint = (FatigueState < EFatigueState::Exhausted) && (StaminaBar > 0.f);
-		const float BaseWalk = (bWantsToSprint && bCanSprint) ? 600.f : 300.f;
-		Move->MaxWalkSpeed = BaseWalk * WalkMult;
+		const bool bCanSprint = bExtraCanSprint && (FatigueState < EFatigueState::Exhausted) && (StaminaBar > 0.f);
+		const float BaseWalk = (bWantsToSprint && bCanSprint) ? (600.f * EncRunMult) : 300.f;
+		Move->MaxWalkSpeed = BaseWalk * WalkMult * ExtraWalkMult;
 		Move->MaxSwimSpeed = 300.f * SwimMult;
 
 		const float Speed2D = Move->Velocity.Size2D();
@@ -230,7 +344,7 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 			StaminaRegenDelayRemaining = FMath::Max(0.f, StaminaRegenDelayRemaining - DeltaSeconds);
 			if (StaminaRegenDelayRemaining <= 0.f)
 			{
-				const float RegenPerSec = ((Speed2D <= 10.f && !bIsCrouched) ? 15.f : 10.f) * StamRegenMult;
+				const float RegenPerSec = ((Speed2D <= 10.f && !bIsCrouched) ? 15.f : 10.f) * StamRegenMult * ExtraStamRegenMult;
 				StaminaBar = FMath::Clamp(StaminaBar + RegenPerSec * DeltaSeconds, 0.f, MaxStaminaBar);
 			}
 			OxygenRegenDelayRemaining = FMath::Max(0.f, OxygenRegenDelayRemaining - DeltaSeconds);
@@ -251,9 +365,11 @@ void ASapienCharacter::OnJumped_Implementation()
 {
 	Super::OnJumped_Implementation();
 	float Mult = 1.f;
+	const USapienClockSubsystem* ClockSub = nullptr;
 	if (const UWorld* World = GetWorld())
 	{
-		if (const USapienClockSubsystem* ClockSub = World->GetSubsystem<USapienClockSubsystem>())
+		ClockSub = World->GetSubsystem<USapienClockSubsystem>();
+		if (ClockSub)
 		{
 			Mult = ClockSub->Clock.GetDifficultyMultiplier();
 		}
@@ -275,9 +391,11 @@ void ASapienCharacter::OnJumped_Implementation()
 void ASapienCharacter::ConsumeFoodForAttack()
 {
 	float Mult = 1.f;
+	const USapienClockSubsystem* ClockSub = nullptr;
 	if (const UWorld* World = GetWorld())
 	{
-		if (const USapienClockSubsystem* ClockSub = World->GetSubsystem<USapienClockSubsystem>())
+		ClockSub = World->GetSubsystem<USapienClockSubsystem>();
+		if (ClockSub)
 		{
 			Mult = ClockSub->Clock.GetDifficultyMultiplier();
 		}
@@ -312,6 +430,10 @@ void ASapienCharacter::ConsumeStamina(float Amount)
 
 void ASapienCharacter::PerformAttack()
 {
+	if (StaminaBar < 10.f)
+	{
+		return;
+	}
 	ConsumeFoodForAttack();
 	if (UWorld* World = GetWorld())
 	{
@@ -341,6 +463,10 @@ void ASapienCharacter::PerformAttack()
 
 void ASapienCharacter::PerformHeavyAttack()
 {
+	if (StaminaBar < 25.f)
+	{
+		return;
+	}
 	ConsumeFoodForAttack();
 	ConsumeStamina(15.f); // ConsumeFoodForAttack already takes 10, +15 = 25 total
 	if (UWorld* World = GetWorld())

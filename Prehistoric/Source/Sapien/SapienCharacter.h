@@ -92,6 +92,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
 	float MaxHealthBar = 100.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	int32 InventorySlotsUsed = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	int32 MaxInventorySlots = 25;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float HygieneBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float GutHealthBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float SanityBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float BodyTemp = 37.0f;
+
 	float StaminaRegenDelayRemaining = 0.f;
 	float OxygenRegenDelayRemaining = 0.f;
 

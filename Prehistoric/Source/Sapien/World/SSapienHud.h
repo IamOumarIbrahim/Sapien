@@ -15,14 +15,5 @@ public:
 
 private:
 	TWeakObjectPtr<ASapienCharacter> Character;
-	TOptional<float> GetFoodPercent() const;
-	FText GetFoodText() const;
-	TOptional<float> GetThirstPercent() const;
-	FText GetThirstText() const;
-	TOptional<float> GetFatiguePercent() const;
-	FText GetFatigueText() const;
-	TOptional<float> GetStaminaPercent() const;
-	FText GetStaminaText() const;
-	TOptional<float> GetOxygenPercent() const;
-	FText GetOxygenText() const;
+	TSharedRef<SWidget> MakeBar(TFunction<TOptional<float>()> PercentFn, TFunction<FText()> TextFn, FLinearColor Color);
 };

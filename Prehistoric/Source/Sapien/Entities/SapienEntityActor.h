@@ -6,6 +6,7 @@
 #include "SapienEntityActor.generated.h"
 
 class UStaticMeshComponent;
+class USkeletalMeshComponent;
 class UTextRenderComponent;
 
 UCLASS()
@@ -21,6 +22,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
 	TObjectPtr<UStaticMeshComponent> SphereMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
+	TObjectPtr<USkeletalMeshComponent> SkeletalMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
 	TObjectPtr<UTextRenderComponent> HealthText;

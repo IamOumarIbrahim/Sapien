@@ -1,6 +1,8 @@
 #include "Entities/SapienEntityActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -16,6 +18,10 @@ ASapienEntityActor::ASapienEntityActor()
 	{
 		SphereMesh->SetStaticMesh(SphereAsset.Object);
 	}
+
+	SkeletalMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SkeletalMesh"));
+	SkeletalMesh->SetupAttachment(SphereMesh);
+	SkeletalMesh->SetVisibility(false);
 
 	HealthText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("HealthText"));
 	HealthText->SetupAttachment(SphereMesh);
@@ -35,13 +41,36 @@ void ASapienEntityActor::InitFromDef(const FSapienEntityDef& Def)
 	const float Scale = FMath::Max(Def.SphereRadius, 10.f) / 50.f;
 	SphereMesh->SetWorldScale3D(FVector(Scale));
 
-	if (UMaterialInterface* BaseMat = SphereMesh->GetMaterial(0))
+	bool bLoadedAnimalMesh = false;
+	if (!Def.MeshAssetName.IsEmpty())
 	{
-		UMaterialInstanceDynamic* DynMat = SphereMesh->CreateAndSetMaterialInstanceDynamicFromMaterial(0, BaseMat);
-		if (DynMat)
+		const FString AssetPath = FString::Printf(TEXT("/Game/Animals/Raw/Realistic_Animated_Pack/%s.%s"), *Def.MeshAssetName, *Def.MeshAssetName);
+		if (USkeletalMesh* SkelMesh = LoadObject<USkeletalMesh>(nullptr, *AssetPath))
 		{
-			DynMat->SetVectorParameterValue(TEXT("Color"), Def.Color);
-			DynMat->SetVectorParameterValue(TEXT("BaseColor"), Def.Color);
+			SkeletalMesh->SetSkeletalMesh(SkelMesh);
+			SkeletalMesh->SetVisibility(true);
+			SphereMesh->SetVisibility(false);
+			SphereMesh->SetWorldScale3D(FVector(1.f));
+			bLoadedAnimalMesh = true;
+		}
+		else if (UStaticMesh* AnimalMesh = LoadObject<UStaticMesh>(nullptr, *AssetPath))
+		{
+			SphereMesh->SetStaticMesh(AnimalMesh);
+			SphereMesh->SetWorldScale3D(FVector(1.f));
+			bLoadedAnimalMesh = true;
+		}
+	}
+
+	if (!bLoadedAnimalMesh)
+	{
+		if (UMaterialInterface* BaseMat = SphereMesh->GetMaterial(0))
+		{
+			UMaterialInstanceDynamic* DynMat = SphereMesh->CreateAndSetMaterialInstanceDynamicFromMaterial(0, BaseMat);
+			if (DynMat)
+			{
+				DynMat->SetVectorParameterValue(TEXT("Color"), Def.Color);
+				DynMat->SetVectorParameterValue(TEXT("BaseColor"), Def.Color);
+			}
 		}
 	}
 

@@ -249,6 +249,12 @@ FText SWorldDebugPanel::GetReadout() const
 	float FatigueVal = 0.f;
 	float StaminaVal = 0.f;
 	float OxygenVal = 0.f;
+	float HealthVal = 0.f;
+	float HygieneVal = 0.f;
+	float GutVal = 0.f;
+	float SanityVal = 0.f;
+	float BodyTempVal = 37.f;
+	int32 InvSlots = 0;
 	bool bCrouched = false;
 	if (const UWorld* World = Owner->GetWorld())
 		if (const APlayerController* PC = World->GetFirstPlayerController())
@@ -259,10 +265,16 @@ FText SWorldDebugPanel::GetReadout() const
 				FatigueVal = Char->FatigueBar;
 				StaminaVal = Char->StaminaBar;
 				OxygenVal = Char->OxygenBar;
+				HealthVal = Char->HealthBar;
+				HygieneVal = Char->HygieneBar;
+				GutVal = Char->GutHealthBar;
+				SanityVal = Char->SanityBar;
+				BodyTempVal = Char->BodyTemp;
+				InvSlots = Char->InventorySlotsUsed;
 				bCrouched = Char->bIsCrouched;
 			}
 	return FText::FromString(FString::Printf(
-		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\ncrouched: %s\nfood: %.1f / 100\nthirst: %.1f / 100\nfatigue: %.1f / 100\nstamina: %.1f / 100\noxygen: %.1f / 100\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
+		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\ncrouched: %s\nhealth: %.1f / 100\nfood: %.1f / 100\nthirst: %.1f / 100\nfatigue: %.1f / 100\nstamina: %.1f / 100\noxygen: %.1f / 100\nhygiene: %.1f / 100\ngut: %.1f / 100\nsanity: %.1f / 100\nbody_temp: %.1f C\ninv_slots: %d / 25\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
 		Clock.GetGameHour(), Clock.IsDay() ? TEXT("day") : TEXT("night"),
 		*StaticEnum<ESapienSeason>()->GetDisplayValueAsText(Clock.GetSeason()).ToString(),
 		*StaticEnum<EWeatherType>()->GetDisplayValueAsText(Clock.Weather).ToString(),
@@ -271,6 +283,7 @@ FText SWorldDebugPanel::GetReadout() const
 		Clock.GetDifficultyMultiplier(),
 		*StaticEnum<ESapienEvent>()->GetDisplayValueAsText(Clock.CurrentEvent).ToString(),
 		bCrouched ? TEXT("true") : TEXT("false"),
-		FoodVal, ThirstVal, FatigueVal, StaminaVal, OxygenVal,
+		HealthVal, FoodVal, ThirstVal, FatigueVal, StaminaVal, OxygenVal,
+		HygieneVal, GutVal, SanityVal, BodyTempVal, InvSlots,
 		Clock.GetVisibility(), Clock.GetTemperature(), Clock.GetMoonSkyLight(), Clock.GetTideLevel()));
 }
