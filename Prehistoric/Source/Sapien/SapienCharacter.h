@@ -53,6 +53,26 @@ protected:
 public:
 	ASapienCharacter();
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float FoodBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float MaxFoodBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float ThirstBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float MaxThirstBar = 100.f;
+
+	UFUNCTION(BlueprintCallable, Category = "Survival")
+	void ConsumeFoodForAttack();
+
+	void PerformAttack();
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void OnJumped_Implementation() override;
+
 protected:
 
 	/** Called from Input Actions for movement input */

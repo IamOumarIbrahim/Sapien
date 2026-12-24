@@ -11,7 +11,9 @@
 #include "Sapien.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 #include "World/SWorldDebugPanel.h"
+#include "World/SSapienHud.h"
 #include "World/SapienClockSubsystem.h"
+#include "SapienCharacter.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 
@@ -24,6 +26,15 @@ ASapienPlayerController::ASapienPlayerController()
 void ASapienPlayerController::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (IsLocalPlayerController())
+	{
+		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+		{
+			SAssignNew(HudWidget, SSapienHud, Cast<ASapienCharacter>(GetPawn()));
+			Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), HudWidget.ToSharedRef(), 5);
+		}
+	}
 
 	
 	// only spawn touch controls on local player controllers

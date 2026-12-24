@@ -14,6 +14,9 @@ UENUM()
 enum class EWeatherType : uint8 { Clear, Rain, Snow, Sunny, Cloudy, Foggy };
 
 UENUM()
+enum class ESapienDifficulty : uint8 { Casual, Normal, Hardcore };
+
+UENUM()
 enum class ESapienEvent : uint8
 {
 	None,
@@ -37,6 +40,17 @@ struct SAPIEN_API FSapienClock
 	double Elapsed = 0.0;
 	EWeatherType Weather = EWeatherType::Clear;
 	ESapienEvent CurrentEvent = ESapienEvent::None;
+	ESapienDifficulty Difficulty = ESapienDifficulty::Normal;
+
+	float GetDifficultyMultiplier() const
+	{
+		switch (Difficulty)
+		{
+		case ESapienDifficulty::Casual:   return 0.5f;
+		case ESapienDifficulty::Hardcore: return 1.5f;
+		default:                          return 1.0f;
+		}
+	}
 
 	void Advance(double Seconds) { Elapsed += Seconds; }
 
@@ -55,8 +69,8 @@ struct SAPIEN_API FSapienClock
 	float GetMoonSkyLight() const;
 	float GetTideLevel() const;
 
-	float GetRainOrSnowChance() const { return IsDay() ? 0.f : 10.f; }
-	float GetSunburnRisk() const { return Weather == EWeatherType::Sunny ? 15.f : 0.f; }
+	float GetRainOrSnowChance() const { return (IsDay() ? 0.f : 10.f) * GetDifficultyMultiplier(); }
+	float GetSunburnRisk() const { return Weather == EWeatherType::Sunny ? 15.f * GetDifficultyMultiplier() : 0.f; }
 	bool SlowsMovement() const { return Weather == EWeatherType::Snow; }
 	bool HasMist() const { return Weather == EWeatherType::Foggy; }
 	bool BlocksDirectSun() const { return Weather != EWeatherType::Sunny && Weather != EWeatherType::Clear; }

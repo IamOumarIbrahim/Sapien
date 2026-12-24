@@ -2,6 +2,9 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SapienCharacter.h"
+#include "World/SapienClockSubsystem.h"
+#include "Entities/SapienEntityActor.h"
+#include "InputCoreTypes.h"
 #include "Animation/AnimInstance.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -65,8 +68,8 @@ void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	{
 		UE_LOG(LogSapien, Error, TEXT("'%s' Failed to find an Enhanced Input Component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
 	}
+	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ASapienCharacter::PerformAttack);
 }
-
 
 void ASapienCharacter::MoveInput(const FInputActionValue& Value)
 {
@@ -118,4 +121,105 @@ void ASapienCharacter::DoJumpEnd()
 {
 	// pass StopJumping to the character
 	StopJumping();
+}
+
+void ASapienCharacter::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	float Mult = 1.f;
+	if (const UWorld* World = GetWorld())
+	{
+		if (const USapienClockSubsystem* ClockSub = World->GetSubsystem<USapienClockSubsystem>())
+		{
+			Mult = ClockSub->Clock.GetDifficultyMultiplier();
+		}
+	}
+
+	float FoodDrainPerSec = 15.f / (15.f * 60.f);   // standing/idle: -15 per 15 min
+	float ThirstDrainPerSec = 20.f / (15.f * 60.f); // standing/idle: -20 per 15 min
+	if (const UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		const float Speed2D = Move->Velocity.Size2D();
+		if (Move->IsSwimming())
+		{
+			FoodDrainPerSec = 15.f / 60.f;   // swimming: -15 per 1 min
+			ThirstDrainPerSec = 20.f / 60.f; // swimming: -20 per 1 min
+		}
+		else if (bIsCrouched)
+		{
+			FoodDrainPerSec = 15.f / (10.f * 60.f);   // sneaking/crouching: -15 per 10 min
+			ThirstDrainPerSec = 20.f / (10.f * 60.f); // sneaking/crouching: -20 per 10 min
+		}
+		else if (Speed2D > 350.f)
+		{
+			FoodDrainPerSec = 10.f / 60.f;   // running: -10 per 1 min
+			ThirstDrainPerSec = 15.f / 60.f; // running: -15 per 1 min
+		}
+		else if (Speed2D > 10.f)
+		{
+			FoodDrainPerSec = 15.f / (5.f * 60.f);   // walking: -15 per 5 min
+			ThirstDrainPerSec = 20.f / (5.f * 60.f); // walking: -20 per 5 min
+		}
+	}
+
+	FoodBar = FMath::Clamp(FoodBar - FoodDrainPerSec * Mult * DeltaSeconds, 0.f, MaxFoodBar);
+	ThirstBar = FMath::Clamp(ThirstBar - ThirstDrainPerSec * Mult * DeltaSeconds, 0.f, MaxThirstBar);
+}
+
+void ASapienCharacter::OnJumped_Implementation()
+{
+	Super::OnJumped_Implementation();
+	float Mult = 1.f;
+	if (const UWorld* World = GetWorld())
+	{
+		if (const USapienClockSubsystem* ClockSub = World->GetSubsystem<USapienClockSubsystem>())
+		{
+			Mult = ClockSub->Clock.GetDifficultyMultiplier();
+		}
+	}
+	FoodBar = FMath::Clamp(FoodBar - 0.5f * Mult, 0.f, MaxFoodBar);
+	ThirstBar = FMath::Clamp(ThirstBar - 1.0f * Mult, 0.f, MaxThirstBar);
+}
+
+void ASapienCharacter::ConsumeFoodForAttack()
+{
+	float Mult = 1.f;
+	if (const UWorld* World = GetWorld())
+	{
+		if (const USapienClockSubsystem* ClockSub = World->GetSubsystem<USapienClockSubsystem>())
+		{
+			Mult = ClockSub->Clock.GetDifficultyMultiplier();
+		}
+	}
+	FoodBar = FMath::Clamp(FoodBar - 1.0f * Mult, 0.f, MaxFoodBar);
+	ThirstBar = FMath::Clamp(ThirstBar - 1.5f * Mult, 0.f, MaxThirstBar);
+}
+
+void ASapienCharacter::PerformAttack()
+{
+	ConsumeFoodForAttack();
+	if (UWorld* World = GetWorld())
+	{
+		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();
+		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * 250.f;
+		FHitResult Hit;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+		{
+			if (ASapienEntityActor* Entity = Cast<ASapienEntityActor>(Hit.GetActor()))
+			{
+				if (Entity->bHasHealth)
+				{
+					Entity->Health = FMath::Max(0.f, Entity->Health - 25.f);
+					Entity->UpdateHealthText();
+					if (Entity->Health <= 0.f)
+					{
+						Entity->Destroy();
+					}
+				}
+			}
+		}
+	}
 }

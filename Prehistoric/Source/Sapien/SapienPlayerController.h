@@ -57,6 +57,7 @@ protected:
 
 	/** Debug overlay, valid only while shown */
 	TSharedPtr<class SWidget> DebugPanel;
+	TSharedPtr<class SWidget> HudWidget;
 
 	void ToggleDebugPanel();
 	void HideDebugPanel();

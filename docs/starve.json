@@ -1,0 +1,15 @@
+{
+    "food_bar": 100,
+    "difficulty_multipliers": {
+        "casual": 0.5,
+        "normal": 1.0,
+        "hardcore": 1.5
+    },
+    "standing/idle for 15 minutes total time": -15,
+    "sneaking/crouching for 10 minutes total time": -15,
+    "walking for 5 minutes total time": -15,
+    "running for 1 minutes total time": -10,
+    "swimming for 1 minutes total time": -15,
+    "jumping per 1 jump": -0.5,
+    "combat per 1 attack/swing": -1
+}

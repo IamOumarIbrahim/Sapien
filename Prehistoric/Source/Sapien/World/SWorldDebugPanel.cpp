@@ -1,5 +1,6 @@
 #include "World/SWorldDebugPanel.h"
 #include "World/SapienClockSubsystem.h"
+#include "SapienCharacter.h"
 #include "Entities/SapienEntityActor.h"
 #include "Entities/SapienEntityTypes.h"
 #include "Engine/World.h"
@@ -53,6 +54,16 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		];
 	}
 
+	TSharedRef<SHorizontalBox> DifficultyRow = SNew(SHorizontalBox);
+	for (ESapienDifficulty Diff : { ESapienDifficulty::Casual, ESapienDifficulty::Normal, ESapienDifficulty::Hardcore })
+	{
+		DifficultyRow->AddSlot().AutoWidth().Padding(2)
+		[
+			MakeButton(StaticEnum<ESapienDifficulty>()->GetDisplayValueAsText(Diff),
+				[Diff](FSapienClock& Clock) { Clock.Difficulty = Diff; })
+		];
+	}
+
 	TSharedRef<SWrapBox> EventRow = SNew(SWrapBox).PreferredSize(600.f);
 	for (ESapienEvent Ev : { ESapienEvent::None, ESapienEvent::VolcanoEruption, ESapienEvent::Drought,
 		ESapienEvent::Flood, ESapienEvent::Sandstorm, ESapienEvent::Snowstorm,
@@ -64,6 +75,68 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 				[Ev](FSapienClock& Clock) { Clock.CurrentEvent = Ev; })
 		];
 	}
+
+	TSharedRef<SHorizontalBox> FoodRow = SNew(SHorizontalBox);
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+25 Food")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (APlayerController* PC = Owner->GetWorld() ? Owner->GetWorld()->GetFirstPlayerController() : nullptr)
+					if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+						Char->FoodBar = FMath::Clamp(Char->FoodBar + 25.f, 0.f, Char->MaxFoodBar);
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("-25 Food")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (APlayerController* PC = Owner->GetWorld() ? Owner->GetWorld()->GetFirstPlayerController() : nullptr)
+					if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+						Char->FoodBar = FMath::Clamp(Char->FoodBar - 25.f, 0.f, Char->MaxFoodBar);
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+25 Thirst")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (APlayerController* PC = Owner->GetWorld() ? Owner->GetWorld()->GetFirstPlayerController() : nullptr)
+					if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+						Char->ThirstBar = FMath::Clamp(Char->ThirstBar + 25.f, 0.f, Char->MaxThirstBar);
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("-25 Thirst")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (APlayerController* PC = Owner->GetWorld() ? Owner->GetWorld()->GetFirstPlayerController() : nullptr)
+					if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+						Char->ThirstBar = FMath::Clamp(Char->ThirstBar - 25.f, 0.f, Char->MaxThirstBar);
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Attack (-1F/-1.5T)")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (APlayerController* PC = Owner->GetWorld() ? Owner->GetWorld()->GetFirstPlayerController() : nullptr)
+					if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+						Char->ConsumeFoodForAttack();
+			return FReply::Handled();
+		})
+	];
 
 	TSharedRef<SWrapBox> EntityRow = SNew(SWrapBox).PreferredSize(600.f);
 	for (const FSapienEntityDef& Def : GetSapienEntityDefs())
@@ -112,6 +185,8 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			+ SVerticalBox::Slot().AutoHeight()[ WeatherRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ MoonRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ TimeRow ]
+			+ SVerticalBox::Slot().AutoHeight()[ DifficultyRow ]
+			+ SVerticalBox::Slot().AutoHeight()[ FoodRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ EventRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ EntityRow ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(2)
@@ -145,12 +220,24 @@ FText SWorldDebugPanel::GetReadout() const
 		return FText::FromString(TEXT("no clock"));
 	}
 	const FSapienClock& Clock = Owner->Clock;
+	float FoodVal = 0.f;
+	float ThirstVal = 0.f;
+	if (const UWorld* World = Owner->GetWorld())
+		if (const APlayerController* PC = World->GetFirstPlayerController())
+			if (const ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+			{
+				FoodVal = Char->FoodBar;
+				ThirstVal = Char->ThirstBar;
+			}
 	return FText::FromString(FString::Printf(
-		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\nevent: %s\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
+		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\nfood: %.1f / 100\nthirst: %.1f / 100\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
 		Clock.GetGameHour(), Clock.IsDay() ? TEXT("day") : TEXT("night"),
 		*StaticEnum<ESapienSeason>()->GetDisplayValueAsText(Clock.GetSeason()).ToString(),
 		*StaticEnum<EWeatherType>()->GetDisplayValueAsText(Clock.Weather).ToString(),
 		*StaticEnum<ESapienMoonPhase>()->GetDisplayValueAsText(Clock.GetMoonPhase()).ToString(),
+		*StaticEnum<ESapienDifficulty>()->GetDisplayValueAsText(Clock.Difficulty).ToString(),
+		Clock.GetDifficultyMultiplier(),
 		*StaticEnum<ESapienEvent>()->GetDisplayValueAsText(Clock.CurrentEvent).ToString(),
+		FoodVal, ThirstVal,
 		Clock.GetVisibility(), Clock.GetTemperature(), Clock.GetMoonSkyLight(), Clock.GetTideLevel()));
 }
