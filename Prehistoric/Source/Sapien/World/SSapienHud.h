@@ -19,4 +19,10 @@ private:
 	FText GetFoodText() const;
 	TOptional<float> GetThirstPercent() const;
 	FText GetThirstText() const;
+	TOptional<float> GetFatiguePercent() const;
+	FText GetFatigueText() const;
+	TOptional<float> GetStaminaPercent() const;
+	FText GetStaminaText() const;
+	TOptional<float> GetOxygenPercent() const;
+	FText GetOxygenText() const;
 };

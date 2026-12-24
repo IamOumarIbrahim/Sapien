@@ -69,6 +69,13 @@ void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 		UE_LOG(LogSapien, Error, TEXT("'%s' Failed to find an Enhanced Input Component! This template is built to use the Enhanced Input system. If you intend to use the legacy system, then you will need to update this C++ file."), *GetNameSafe(this));
 	}
 	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ASapienCharacter::PerformAttack);
+	PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ASapienCharacter::PerformHeavyAttack);
+	PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Pressed, this, &ASapienCharacter::StartSprint);
+	PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Released, this, &ASapienCharacter::StopSprint);
+	PlayerInputComponent->BindKey(EKeys::LeftControl, IE_Pressed, this, &ASapienCharacter::StartCrouch);
+	PlayerInputComponent->BindKey(EKeys::LeftControl, IE_Released, this, &ASapienCharacter::StopCrouch);
+	PlayerInputComponent->BindKey(EKeys::C, IE_Pressed, this, &ASapienCharacter::StartCrouch);
+	PlayerInputComponent->BindKey(EKeys::C, IE_Released, this, &ASapienCharacter::StopCrouch);
 }
 
 void ASapienCharacter::MoveInput(const FInputActionValue& Value)
@@ -113,6 +120,10 @@ void ASapienCharacter::DoMove(float Right, float Forward)
 
 void ASapienCharacter::DoJumpStart()
 {
+	if (GetFatigueState() == EFatigueState::Collapsed)
+	{
+		return;
+	}
 	// pass Jump to the character
 	Jump();
 }
@@ -136,35 +147,104 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		}
 	}
 
-	float FoodDrainPerSec = 15.f / (15.f * 60.f);   // standing/idle: -15 per 15 min
-	float ThirstDrainPerSec = 20.f / (15.f * 60.f); // standing/idle: -20 per 15 min
+	float FoodDrainPerSec = 15.f / (15.f * 60.f);    // standing/idle: -15 per 15 min
+	float ThirstDrainPerSec = 20.f / (15.f * 60.f);  // standing/idle: -20 per 15 min
+	float FatigueDrainPerSec = 5.f / (15.f * 60.f);  // standing/idle: -5 per 15 min
 	if (const UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		const float Speed2D = Move->Velocity.Size2D();
 		if (Move->IsSwimming())
 		{
-			FoodDrainPerSec = 15.f / 60.f;   // swimming: -15 per 1 min
-			ThirstDrainPerSec = 20.f / 60.f; // swimming: -20 per 1 min
+			FoodDrainPerSec = 15.f / 60.f;    // swimming: -15 per 1 min
+			ThirstDrainPerSec = 20.f / 60.f;  // swimming: -20 per 1 min
+			FatigueDrainPerSec = 10.f / 60.f; // swimming: -10 per 1 min
 		}
 		else if (bIsCrouched)
 		{
 			FoodDrainPerSec = 15.f / (10.f * 60.f);   // sneaking/crouching: -15 per 10 min
 			ThirstDrainPerSec = 20.f / (10.f * 60.f); // sneaking/crouching: -20 per 10 min
+			FatigueDrainPerSec = 5.f / (10.f * 60.f); // sneaking/crouching: -5 per 10 min
 		}
 		else if (Speed2D > 350.f)
 		{
 			FoodDrainPerSec = 10.f / 60.f;   // running: -10 per 1 min
 			ThirstDrainPerSec = 15.f / 60.f; // running: -15 per 1 min
+			FatigueDrainPerSec = 5.f / 60.f; // running: -5 per 1 min
 		}
 		else if (Speed2D > 10.f)
 		{
-			FoodDrainPerSec = 15.f / (5.f * 60.f);   // walking: -15 per 5 min
-			ThirstDrainPerSec = 20.f / (5.f * 60.f); // walking: -20 per 5 min
+			FoodDrainPerSec = 15.f / (5.f * 60.f);    // walking: -15 per 5 min
+			ThirstDrainPerSec = 20.f / (5.f * 60.f);  // walking: -20 per 5 min
+			FatigueDrainPerSec = 10.f / (5.f * 60.f); // walking: -10 per 5 min
 		}
 	}
 
 	FoodBar = FMath::Clamp(FoodBar - FoodDrainPerSec * Mult * DeltaSeconds, 0.f, MaxFoodBar);
 	ThirstBar = FMath::Clamp(ThirstBar - ThirstDrainPerSec * Mult * DeltaSeconds, 0.f, MaxThirstBar);
+	FatigueBar = FMath::Clamp(FatigueBar - FatigueDrainPerSec * Mult * DeltaSeconds, 0.f, MaxFatigueBar);
+
+	const EFatigueState FatigueState = GetFatigueState();
+	const float MaxStamMult = FatigueState == EFatigueState::Collapsed ? 0.50f : FatigueState == EFatigueState::Exhausted ? 0.70f : FatigueState == EFatigueState::Tired ? 0.85f : 1.0f;
+	const float StamRegenMult = FatigueState == EFatigueState::Collapsed ? 0.0f : FatigueState == EFatigueState::Exhausted ? 0.75f : FatigueState == EFatigueState::Tired ? 0.90f : 1.0f;
+	const float OxyDrainMult = FatigueState == EFatigueState::Exhausted ? 1.30f : FatigueState == EFatigueState::Tired ? 1.15f : 1.0f;
+	const float OxyRegenMult = FatigueState == EFatigueState::Exhausted ? 0.70f : FatigueState == EFatigueState::Tired ? 0.85f : 1.0f;
+	const float WalkMult = FatigueState == EFatigueState::Collapsed ? 0.50f : FatigueState == EFatigueState::Exhausted ? 0.70f : FatigueState == EFatigueState::Tired ? 0.85f : 1.0f;
+	const float SwimMult = FatigueState == EFatigueState::Collapsed ? 0.20f : FatigueState == EFatigueState::Exhausted ? 0.60f : FatigueState == EFatigueState::Tired ? 0.80f : 1.0f;
+
+	MaxStaminaBar = 100.f * MaxStamMult;
+	StaminaBar = FMath::Min(StaminaBar, MaxStaminaBar);
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->NavAgentProps.bCanCrouch = true;
+		const bool bCanSprint = (FatigueState < EFatigueState::Exhausted) && (StaminaBar > 0.f);
+		const float BaseWalk = (bWantsToSprint && bCanSprint) ? 600.f : 300.f;
+		Move->MaxWalkSpeed = BaseWalk * WalkMult;
+		Move->MaxSwimSpeed = 300.f * SwimMult;
+
+		const float Speed2D = Move->Velocity.Size2D();
+		if (Move->IsSwimming())
+		{
+			ConsumeStamina(15.f * DeltaSeconds);
+			const float OxyDrain = FatigueState == EFatigueState::Collapsed
+				? 10.f
+				: ((Speed2D <= 10.f) ? 2.5f : (Speed2D > 350.f ? 5.f : 3.5f)) * OxyDrainMult;
+			OxygenBar = FMath::Clamp(OxygenBar - OxyDrain * DeltaSeconds, 0.f, MaxOxygenBar);
+			OxygenRegenDelayRemaining = 0.5f;
+			if (FatigueState == EFatigueState::Collapsed)
+			{
+				HealthBar = FMath::Clamp(HealthBar - 15.f * DeltaSeconds, 0.f, MaxHealthBar);
+			}
+		}
+		else if (Speed2D > 350.f)
+		{
+			ConsumeStamina(10.f * DeltaSeconds);
+			OxygenRegenDelayRemaining = FMath::Max(0.f, OxygenRegenDelayRemaining - DeltaSeconds);
+			if (OxygenRegenDelayRemaining <= 0.f)
+			{
+				OxygenBar = FMath::Clamp(OxygenBar + 25.f * OxyRegenMult * DeltaSeconds, 0.f, MaxOxygenBar);
+			}
+		}
+		else
+		{
+			StaminaRegenDelayRemaining = FMath::Max(0.f, StaminaRegenDelayRemaining - DeltaSeconds);
+			if (StaminaRegenDelayRemaining <= 0.f)
+			{
+				const float RegenPerSec = ((Speed2D <= 10.f && !bIsCrouched) ? 15.f : 10.f) * StamRegenMult;
+				StaminaBar = FMath::Clamp(StaminaBar + RegenPerSec * DeltaSeconds, 0.f, MaxStaminaBar);
+			}
+			OxygenRegenDelayRemaining = FMath::Max(0.f, OxygenRegenDelayRemaining - DeltaSeconds);
+			if (OxygenRegenDelayRemaining <= 0.f)
+			{
+				OxygenBar = FMath::Clamp(OxygenBar + 25.f * OxyRegenMult * DeltaSeconds, 0.f, MaxOxygenBar);
+			}
+		}
+
+		if (OxygenBar <= 0.f)
+		{
+			HealthBar = FMath::Clamp(HealthBar - 10.f * DeltaSeconds, 0.f, MaxHealthBar);
+		}
+	}
 }
 
 void ASapienCharacter::OnJumped_Implementation()
@@ -180,6 +260,16 @@ void ASapienCharacter::OnJumped_Implementation()
 	}
 	FoodBar = FMath::Clamp(FoodBar - 0.5f * Mult, 0.f, MaxFoodBar);
 	ThirstBar = FMath::Clamp(ThirstBar - 1.0f * Mult, 0.f, MaxThirstBar);
+	FatigueBar = FMath::Clamp(FatigueBar - 0.5f * Mult, 0.f, MaxFatigueBar);
+	ConsumeStamina(10.f);
+	if (const UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		if (Move->IsSwimming())
+		{
+			OxygenBar = FMath::Clamp(OxygenBar - 5.f, 0.f, MaxOxygenBar);
+			OxygenRegenDelayRemaining = 0.5f;
+		}
+	}
 }
 
 void ASapienCharacter::ConsumeFoodForAttack()
@@ -194,6 +284,30 @@ void ASapienCharacter::ConsumeFoodForAttack()
 	}
 	FoodBar = FMath::Clamp(FoodBar - 1.0f * Mult, 0.f, MaxFoodBar);
 	ThirstBar = FMath::Clamp(ThirstBar - 1.5f * Mult, 0.f, MaxThirstBar);
+	FatigueBar = FMath::Clamp(FatigueBar - 1.0f * Mult, 0.f, MaxFatigueBar);
+	ConsumeStamina(10.f);
+	if (const UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		if (Move->IsSwimming())
+		{
+			OxygenBar = FMath::Clamp(OxygenBar - 5.f, 0.f, MaxOxygenBar);
+			OxygenRegenDelayRemaining = 0.5f;
+		}
+	}
+}
+
+EFatigueState ASapienCharacter::GetFatigueState() const
+{
+	if (FatigueBar <= 0.f)  return EFatigueState::Collapsed;
+	if (FatigueBar <= 10.f) return EFatigueState::Exhausted;
+	if (FatigueBar <= 25.f) return EFatigueState::Tired;
+	return EFatigueState::Normal;
+}
+
+void ASapienCharacter::ConsumeStamina(float Amount)
+{
+	StaminaBar = FMath::Clamp(StaminaBar - Amount, 0.f, MaxStaminaBar);
+	StaminaRegenDelayRemaining = 1.5f;
 }
 
 void ASapienCharacter::PerformAttack()
@@ -212,7 +326,38 @@ void ASapienCharacter::PerformAttack()
 			{
 				if (Entity->bHasHealth)
 				{
-					Entity->Health = FMath::Max(0.f, Entity->Health - 25.f);
+					const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 25.f * 0.85f : 25.f;
+					Entity->Health = FMath::Max(0.f, Entity->Health - Dmg);
+					Entity->UpdateHealthText();
+					if (Entity->Health <= 0.f)
+					{
+						Entity->Destroy();
+					}
+				}
+			}
+		}
+	}
+}
+
+void ASapienCharacter::PerformHeavyAttack()
+{
+	ConsumeFoodForAttack();
+	ConsumeStamina(15.f); // ConsumeFoodForAttack already takes 10, +15 = 25 total
+	if (UWorld* World = GetWorld())
+	{
+		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();
+		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * 250.f;
+		FHitResult Hit;
+		FCollisionQueryParams Params;
+		Params.AddIgnoredActor(this);
+		if (World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params))
+		{
+			if (ASapienEntityActor* Entity = Cast<ASapienEntityActor>(Hit.GetActor()))
+			{
+				if (Entity->bHasHealth)
+				{
+					const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 50.f * 0.85f : 50.f;
+					Entity->Health = FMath::Max(0.f, Entity->Health - Dmg);
 					Entity->UpdateHealthText();
 					if (Entity->Health <= 0.f)
 					{

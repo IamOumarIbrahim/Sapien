@@ -127,6 +127,30 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 	];
 	FoodRow->AddSlot().AutoWidth().Padding(2)
 	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+25 Fatigue")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (APlayerController* PC = Owner->GetWorld() ? Owner->GetWorld()->GetFirstPlayerController() : nullptr)
+					if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+						Char->FatigueBar = FMath::Clamp(Char->FatigueBar + 25.f, 0.f, Char->MaxFatigueBar);
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("-25 Fatigue")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (APlayerController* PC = Owner->GetWorld() ? Owner->GetWorld()->GetFirstPlayerController() : nullptr)
+					if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+						Char->FatigueBar = FMath::Clamp(Char->FatigueBar - 25.f, 0.f, Char->MaxFatigueBar);
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Attack (-1F/-1.5T)")))
 		.OnClicked_Lambda([this]()
 		{
@@ -222,15 +246,23 @@ FText SWorldDebugPanel::GetReadout() const
 	const FSapienClock& Clock = Owner->Clock;
 	float FoodVal = 0.f;
 	float ThirstVal = 0.f;
+	float FatigueVal = 0.f;
+	float StaminaVal = 0.f;
+	float OxygenVal = 0.f;
+	bool bCrouched = false;
 	if (const UWorld* World = Owner->GetWorld())
 		if (const APlayerController* PC = World->GetFirstPlayerController())
 			if (const ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
 			{
 				FoodVal = Char->FoodBar;
 				ThirstVal = Char->ThirstBar;
+				FatigueVal = Char->FatigueBar;
+				StaminaVal = Char->StaminaBar;
+				OxygenVal = Char->OxygenBar;
+				bCrouched = Char->bIsCrouched;
 			}
 	return FText::FromString(FString::Printf(
-		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\nfood: %.1f / 100\nthirst: %.1f / 100\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
+		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\ncrouched: %s\nfood: %.1f / 100\nthirst: %.1f / 100\nfatigue: %.1f / 100\nstamina: %.1f / 100\noxygen: %.1f / 100\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
 		Clock.GetGameHour(), Clock.IsDay() ? TEXT("day") : TEXT("night"),
 		*StaticEnum<ESapienSeason>()->GetDisplayValueAsText(Clock.GetSeason()).ToString(),
 		*StaticEnum<EWeatherType>()->GetDisplayValueAsText(Clock.Weather).ToString(),
@@ -238,6 +270,7 @@ FText SWorldDebugPanel::GetReadout() const
 		*StaticEnum<ESapienDifficulty>()->GetDisplayValueAsText(Clock.Difficulty).ToString(),
 		Clock.GetDifficultyMultiplier(),
 		*StaticEnum<ESapienEvent>()->GetDisplayValueAsText(Clock.CurrentEvent).ToString(),
-		FoodVal, ThirstVal,
+		bCrouched ? TEXT("true") : TEXT("false"),
+		FoodVal, ThirstVal, FatigueVal, StaminaVal, OxygenVal,
 		Clock.GetVisibility(), Clock.GetTemperature(), Clock.GetMoonSkyLight(), Clock.GetTideLevel()));
 }

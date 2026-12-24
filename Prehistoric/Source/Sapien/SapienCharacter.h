@@ -19,6 +19,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 /**
  *  A basic first person character
  */
+UENUM(BlueprintType)
+enum class EFatigueState : uint8 { Normal, Tired, Exhausted, Collapsed };
+
 UCLASS(abstract)
 class ASapienCharacter : public ACharacter
 {
@@ -65,10 +68,50 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
 	float MaxThirstBar = 100.f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float FatigueBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float MaxFatigueBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float StaminaBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float MaxStaminaBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float OxygenBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float MaxOxygenBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float HealthBar = 100.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	float MaxHealthBar = 100.f;
+
+	float StaminaRegenDelayRemaining = 0.f;
+	float OxygenRegenDelayRemaining = 0.f;
+
+	UFUNCTION(BlueprintCallable, Category = "Survival")
+	EFatigueState GetFatigueState() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Survival")
+	void ConsumeStamina(float Amount);
+
 	UFUNCTION(BlueprintCallable, Category = "Survival")
 	void ConsumeFoodForAttack();
 
+	bool bWantsToSprint = false;
+	void StartSprint() { bWantsToSprint = true; }
+	void StopSprint() { bWantsToSprint = false; }
+	void StartCrouch() { Crouch(); }
+	void StopCrouch() { UnCrouch(); }
+
 	void PerformAttack();
+	void PerformHeavyAttack();
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void OnJumped_Implementation() override;
