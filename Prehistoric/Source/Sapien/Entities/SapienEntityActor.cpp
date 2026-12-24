@@ -44,7 +44,9 @@ void ASapienEntityActor::InitFromDef(const FSapienEntityDef& Def)
 	bool bLoadedAnimalMesh = false;
 	if (!Def.MeshAssetName.IsEmpty())
 	{
-		const FString AssetPath = FString::Printf(TEXT("/Game/Animals/Raw/Realistic_Animated_Pack/%s.%s"), *Def.MeshAssetName, *Def.MeshAssetName);
+		const FString AssetPath = Def.MeshAssetName.StartsWith(TEXT("/Game/"))
+			? Def.MeshAssetName
+			: FString::Printf(TEXT("/Game/Animals/Raw/Realistic_Animated_Pack/%s.%s"), *Def.MeshAssetName, *Def.MeshAssetName);
 		if (USkeletalMesh* SkelMesh = LoadObject<USkeletalMesh>(nullptr, *AssetPath))
 		{
 			SkeletalMesh->SetSkeletalMesh(SkelMesh);
