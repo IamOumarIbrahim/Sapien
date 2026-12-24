@@ -2,6 +2,10 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SapienCharacter.h"
+#include "Entities/SapienPickupActor.h"
+#include "Entities/SapienCraftingTableActor.h"
+#include "Entities/SapienCampfireActor.h"
+#include "EngineUtils.h"
 #include "World/SapienClockSubsystem.h"
 #include "Entities/SapienEntityActor.h"
 #include "InputCoreTypes.h"
@@ -46,6 +50,7 @@ ASapienCharacter::ASapienCharacter()
 	// Configure character movement
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
 	GetCharacterMovement()->AirControl = 0.5f;
+	InventoryItems.Init(TEXT(""), MaxInventorySlots);
 }
 
 void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -70,6 +75,15 @@ void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	}
 	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ASapienCharacter::PerformAttack);
 	PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ASapienCharacter::PerformHeavyAttack);
+	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASapienCharacter::InteractPressed);
+	PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &ASapienCharacter::ToggleInventory);
+	PlayerInputComponent->BindKey(EKeys::LeftAlt, IE_Pressed, this, &ASapienCharacter::StartAlt);
+	PlayerInputComponent->BindKey(EKeys::LeftAlt, IE_Released, this, &ASapienCharacter::StopAlt);
+	PlayerInputComponent->BindKey(EKeys::One, IE_Pressed, this, &ASapienCharacter::SelectHotbar0);
+	PlayerInputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ASapienCharacter::SelectHotbar1);
+	PlayerInputComponent->BindKey(EKeys::Three, IE_Pressed, this, &ASapienCharacter::SelectHotbar2);
+	PlayerInputComponent->BindKey(EKeys::Four, IE_Pressed, this, &ASapienCharacter::SelectHotbar3);
+	PlayerInputComponent->BindKey(EKeys::Five, IE_Pressed, this, &ASapienCharacter::SelectHotbar4);
 	PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Pressed, this, &ASapienCharacter::StartSprint);
 	PlayerInputComponent->BindKey(EKeys::LeftShift, IE_Released, this, &ASapienCharacter::StopSprint);
 	PlayerInputComponent->BindKey(EKeys::LeftControl, IE_Pressed, this, &ASapienCharacter::StartCrouch);
@@ -100,6 +114,10 @@ void ASapienCharacter::LookInput(const FInputActionValue& Value)
 
 void ASapienCharacter::DoAim(float Yaw, float Pitch)
 {
+	if (bAltHeld)
+	{
+		return;
+	}
 	if (GetController())
 	{
 		// pass the rotation inputs
@@ -240,6 +258,29 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		else if (C.Weather == EWeatherType::Sunny && C.IsDay()) TempShift += 1.5f / 300.f;
 		else if (!C.IsDay() || C.GetSeason() == ESapienSeason::Winter) TempShift -= 1.5f / 300.f;
 		BodyTemp = FMath::Clamp(BodyTemp + TempShift * DeltaSeconds, 30.0f, 42.0f);
+	}
+
+	if (const UWorld* World = GetWorld())
+	{
+		const FVector MyLoc = GetActorLocation();
+		float ClosestDistSq = 600.f * 600.f;
+		bool bNearFire = false;
+		for (TActorIterator<ASapienCampfireActor> It(World); It; ++It)
+		{
+			if (const ASapienCampfireActor* Fire = *It)
+			{
+				const float DistSq = FVector::DistSquared(MyLoc, Fire->GetActorLocation());
+				if (DistSq < ClosestDistSq)
+				{
+					ClosestDistSq = DistSq;
+					bNearFire = true;
+				}
+			}
+		}
+
+		const float Alpha = bNearFire ? (1.f - FMath::Sqrt(ClosestDistSq) / 600.f) : 0.f;
+		const float TargetTemp = FMath::Lerp(37.0f, 39.5f, Alpha);
+		BodyTemp = FMath::FInterpTo(BodyTemp, TargetTemp, DeltaSeconds, 0.5f);
 	}
 
 	if (GutHealthBar <= 15.f)
@@ -426,6 +467,96 @@ void ASapienCharacter::ConsumeStamina(float Amount)
 {
 	StaminaBar = FMath::Clamp(StaminaBar - Amount, 0.f, MaxStaminaBar);
 	StaminaRegenDelayRemaining = 1.5f;
+}
+
+void ASapienCharacter::ToggleInventory()
+{
+	bInventoryOpen = !bInventoryOpen;
+	if (!bInventoryOpen)
+	{
+		bCraftingOpen = false;
+	}
+	UpdateCursorState();
+}
+
+void ASapienCharacter::UpdateCursorState()
+{
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		const bool bShow = bInventoryOpen || bCraftingOpen || bAltHeld;
+		PC->bShowMouseCursor = bShow;
+		if (bShow)
+		{
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			PC->SetInputMode(Mode);
+		}
+		else
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+		}
+	}
+}
+
+void ASapienCharacter::InteractPressed()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const FVector MyLoc = GetActorLocation();
+
+	for (TActorIterator<ASapienCraftingTableActor> It(World); It; ++It)
+	{
+		ASapienCraftingTableActor* Table = *It;
+		if (Table && FVector::DistSquared(MyLoc, Table->GetActorLocation()) <= 250.f * 250.f)
+		{
+			bCraftingOpen = !bCraftingOpen;
+			bInventoryOpen = bCraftingOpen;
+			UpdateCursorState();
+			return;
+		}
+	}
+
+	if (InventorySlotsUsed >= MaxInventorySlots)
+	{
+		return;
+	}
+
+	ASapienPickupActor* ClosestPickup = nullptr;
+	float ClosestDistSq = 250.f * 250.f;
+
+	for (TActorIterator<ASapienPickupActor> It(World); It; ++It)
+	{
+		ASapienPickupActor* Pickup = *It;
+		if (Pickup)
+		{
+			const float DistSq = FVector::DistSquared(MyLoc, Pickup->GetActorLocation());
+			if (DistSq <= ClosestDistSq)
+			{
+				ClosestDistSq = DistSq;
+				ClosestPickup = Pickup;
+			}
+		}
+	}
+
+	if (ClosestPickup)
+	{
+		for (int32 i = 0; i < InventoryItems.Num(); ++i)
+		{
+			if (InventoryItems[i].IsEmpty())
+			{
+				InventoryItems[i] = ClosestPickup->ItemName;
+				break;
+			}
+		}
+		int32 Used = 0;
+		for (const FString& Item : InventoryItems) { if (!Item.IsEmpty()) ++Used; }
+		InventorySlotsUsed = Used;
+		ClosestPickup->Destroy();
+	}
 }
 
 void ASapienCharacter::PerformAttack()

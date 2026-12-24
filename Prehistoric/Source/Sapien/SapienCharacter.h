@@ -99,6 +99,28 @@ public:
 	int32 MaxInventorySlots = 25;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
+	TArray<FString> InventoryItems;
+
+	bool bInventoryOpen = false;
+	bool bCraftingOpen = false;
+	bool bAltHeld = false;
+	int32 ActiveHotbarSlot = 0;
+	FString CraftingInputItem;
+	FString CraftingInputItem2;
+
+	void SelectHotbarSlot(int32 SlotIdx) { ActiveHotbarSlot = FMath::Clamp(SlotIdx, 0, 4); }
+	void SelectHotbar0() { SelectHotbarSlot(0); }
+	void SelectHotbar1() { SelectHotbarSlot(1); }
+	void SelectHotbar2() { SelectHotbarSlot(2); }
+	void SelectHotbar3() { SelectHotbarSlot(3); }
+	void SelectHotbar4() { SelectHotbarSlot(4); }
+
+	void ToggleInventory();
+	void StartAlt() { bAltHeld = true; UpdateCursorState(); }
+	void StopAlt() { bAltHeld = false; UpdateCursorState(); }
+	void UpdateCursorState();
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
 	float HygieneBar = 100.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Survival")
@@ -130,6 +152,7 @@ public:
 
 	void PerformAttack();
 	void PerformHeavyAttack();
+	void InteractPressed();
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void OnJumped_Implementation() override;

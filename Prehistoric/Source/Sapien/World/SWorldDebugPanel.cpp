@@ -2,6 +2,9 @@
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
 #include "Entities/SapienEntityActor.h"
+#include "Entities/SapienPickupActor.h"
+#include "Entities/SapienCraftingTableActor.h"
+#include "Entities/SapienCampfireActor.h"
 #include "Entities/SapienEntityTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -161,6 +164,54 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+Fire")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (UWorld* World = Owner->GetWorld())
+					if (APlayerController* PC = World->GetFirstPlayerController())
+						if (APawn* Pawn = PC->GetPawn())
+						{
+							const FVector Loc = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * 180.f;
+							World->SpawnActor<ASapienCampfireActor>(ASapienCampfireActor::StaticClass(), FVector(Loc.X, Loc.Y, 30.f), FRotator::ZeroRotator);
+						}
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+Stick")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (UWorld* World = Owner->GetWorld())
+					if (APlayerController* PC = World->GetFirstPlayerController())
+						if (APawn* Pawn = PC->GetPawn())
+						{
+							const FVector Loc = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * 180.f;
+							World->SpawnActor<ASapienPickupActor>(ASapienPickupActor::StaticClass(), FVector(Loc.X, Loc.Y, 25.f), FRotator::ZeroRotator);
+						}
+			return FReply::Handled();
+		})
+	];
+	FoodRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+Crafting Table")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (UWorld* World = Owner->GetWorld())
+					if (APlayerController* PC = World->GetFirstPlayerController())
+						if (APawn* Pawn = PC->GetPawn())
+						{
+							const FVector Loc = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * 220.f;
+							World->SpawnActor<ASapienCraftingTableActor>(ASapienCraftingTableActor::StaticClass(), FVector(Loc.X, Loc.Y, 40.f), FRotator::ZeroRotator);
+						}
+			return FReply::Handled();
+		})
+	];
 
 	TSharedRef<SWrapBox> EntityRow = SNew(SWrapBox).PreferredSize(600.f);
 	for (const FSapienEntityDef& Def : GetSapienEntityDefs())
@@ -255,6 +306,8 @@ FText SWorldDebugPanel::GetReadout() const
 	float SanityVal = 0.f;
 	float BodyTempVal = 37.f;
 	int32 InvSlots = 0;
+	int32 ActiveSlotNum = 1;
+	FString ActiveItemText = TEXT("None");
 	bool bCrouched = false;
 	if (const UWorld* World = Owner->GetWorld())
 		if (const APlayerController* PC = World->GetFirstPlayerController())
@@ -271,10 +324,16 @@ FText SWorldDebugPanel::GetReadout() const
 				SanityVal = Char->SanityBar;
 				BodyTempVal = Char->BodyTemp;
 				InvSlots = Char->InventorySlotsUsed;
+				ActiveSlotNum = Char->ActiveHotbarSlot + 1;
+				const int32 Idx = 20 + Char->ActiveHotbarSlot;
+				if (Char->InventoryItems.IsValidIndex(Idx) && !Char->InventoryItems[Idx].IsEmpty())
+				{
+					ActiveItemText = Char->InventoryItems[Idx];
+				}
 				bCrouched = Char->bIsCrouched;
 			}
 	return FText::FromString(FString::Printf(
-		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\ncrouched: %s\nhealth: %.1f / 100\nfood: %.1f / 100\nthirst: %.1f / 100\nfatigue: %.1f / 100\nstamina: %.1f / 100\noxygen: %.1f / 100\nhygiene: %.1f / 100\ngut: %.1f / 100\nsanity: %.1f / 100\nbody_temp: %.1f C\ninv_slots: %d / 25\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
+		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\ncrouched: %s\nhealth: %.1f / 100\nfood: %.1f / 100\nthirst: %.1f / 100\nfatigue: %.1f / 100\nstamina: %.1f / 100\noxygen: %.1f / 100\nhygiene: %.1f / 100\ngut: %.1f / 100\nsanity: %.1f / 100\nbody_temp: %.1f C\ninv_slots: %d / 25\nactive_item: Slot %d (%s)\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
 		Clock.GetGameHour(), Clock.IsDay() ? TEXT("day") : TEXT("night"),
 		*StaticEnum<ESapienSeason>()->GetDisplayValueAsText(Clock.GetSeason()).ToString(),
 		*StaticEnum<EWeatherType>()->GetDisplayValueAsText(Clock.Weather).ToString(),
@@ -284,6 +343,6 @@ FText SWorldDebugPanel::GetReadout() const
 		*StaticEnum<ESapienEvent>()->GetDisplayValueAsText(Clock.CurrentEvent).ToString(),
 		bCrouched ? TEXT("true") : TEXT("false"),
 		HealthVal, FoodVal, ThirstVal, FatigueVal, StaminaVal, OxygenVal,
-		HygieneVal, GutVal, SanityVal, BodyTempVal, InvSlots,
+		HygieneVal, GutVal, SanityVal, BodyTempVal, InvSlots, ActiveSlotNum, *ActiveItemText,
 		Clock.GetVisibility(), Clock.GetTemperature(), Clock.GetMoonSkyLight(), Clock.GetTideLevel()));
 }

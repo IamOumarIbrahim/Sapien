@@ -1,4 +1,8 @@
 #include "World/SapienBiomeWorld.h"
+#include "Entities/SapienPickupActor.h"
+#include "Entities/SapienCraftingTableActor.h"
+#include "Entities/SapienEntityActor.h"
+#include "Entities/SapienEntityTypes.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMeshActor.h"
@@ -94,6 +98,61 @@ void ASapienBiomeWorld::BeginPlay()
 		if (APawn* Pawn = PC->GetPawn())
 		{
 			Pawn->SetActorLocation(FVector(0.f, 0.f, 120.f));
+		}
+	}
+
+	GetWorld()->SpawnActor<ASapienPickupActor>(ASapienPickupActor::StaticClass(), FVector(150.f, 0.f, 25.f), FRotator::ZeroRotator);
+	GetWorld()->SpawnActor<ASapienPickupActor>(ASapienPickupActor::StaticClass(), FVector(150.f, 80.f, 25.f), FRotator::ZeroRotator);
+	GetWorld()->SpawnActor<ASapienPickupActor>(ASapienPickupActor::StaticClass(), FVector(150.f, -80.f, 25.f), FRotator::ZeroRotator);
+	GetWorld()->SpawnActor<ASapienCraftingTableActor>(ASapienCraftingTableActor::StaticClass(), FVector(-350.f, 0.f, 40.f), FRotator::ZeroRotator);
+
+	int32 HighlandIdx = 0;
+	int32 InlandIdx = 0;
+	int32 CoastalIdx = 0;
+	const float Spacing = 500.f;
+
+	for (const FSapienEntityDef& Def : GetSapienEntityDefs())
+	{
+		float BaseX = 0.f;
+		int32 LocalIdx = 0;
+		switch (Def.Type)
+		{
+		case ESapienEntityType::Ibex:
+		case ESapienEntityType::CaveBear:
+		case ESapienEntityType::WoollyMammoth:
+		case ESapienEntityType::SabertoothCat:
+		case ESapienEntityType::Wolf:
+		case ESapienEntityType::Owl:
+		case ESapienEntityType::Crow:
+			BaseX = -PortionSize;
+			LocalIdx = HighlandIdx++;
+			break;
+		case ESapienEntityType::Frogs:
+		case ESapienEntityType::Catfish:
+		case ESapienEntityType::Crocodile:
+		case ESapienEntityType::Turtle:
+		case ESapienEntityType::Stingray:
+		case ESapienEntityType::BullShark:
+		case ESapienEntityType::Crab:
+		case ESapienEntityType::Shellfish:
+			BaseX = +PortionSize;
+			LocalIdx = CoastalIdx++;
+			break;
+		default:
+			BaseX = 0.f;
+			LocalIdx = InlandIdx++;
+			break;
+		}
+
+		const int32 Col = LocalIdx % 4;
+		const int32 Row = LocalIdx / 4;
+		const float X = BaseX - 750.f + Col * Spacing;
+		const float Y = 600.f + Row * Spacing;
+		const float Z = Def.MeshAssetName.IsEmpty() ? Def.SphereRadius : 0.f;
+
+		if (ASapienEntityActor* Entity = GetWorld()->SpawnActor<ASapienEntityActor>(ASapienEntityActor::StaticClass(), FVector(X, Y, Z), FRotator::ZeroRotator))
+		{
+			Entity->InitFromDef(Def);
 		}
 	}
 }
