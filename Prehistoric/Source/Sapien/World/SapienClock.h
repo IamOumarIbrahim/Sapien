@@ -14,7 +14,18 @@ UENUM()
 enum class EWeatherType : uint8 { Clear, Rain, Snow, Sunny, Cloudy, Foggy };
 
 UENUM()
-enum class EDisasterType : uint8 { None, Eruption, Earthquake, Flood, Drought };
+enum class ESapienEvent : uint8
+{
+	None,
+	VolcanoEruption,
+	Drought,
+	Flood,
+	Sandstorm,
+	Snowstorm,
+	Earthquake,
+	LunarEclipse,
+	SolarEclipse
+};
 
 /** Plain C++ world clock. Values should be checked against data/world.json. */
 struct SAPIEN_API FSapienClock
@@ -25,6 +36,7 @@ struct SAPIEN_API FSapienClock
 
 	double Elapsed = 0.0;
 	EWeatherType Weather = EWeatherType::Clear;
+	ESapienEvent CurrentEvent = ESapienEvent::None;
 
 	void Advance(double Seconds) { Elapsed += Seconds; }
 

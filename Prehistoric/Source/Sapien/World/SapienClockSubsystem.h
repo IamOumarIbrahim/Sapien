@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "World/SapienClock.h"
+#include "World/SapienBiomeWorld.h"
+#include "Engine/World.h"
 #include "SapienClockSubsystem.generated.h"
 
 /** Owns the one clock of the running game world and advances it. */
@@ -13,6 +15,12 @@ class SAPIEN_API USapienClockSubsystem : public UTickableWorldSubsystem
 
 public:
 	FSapienClock Clock;
+
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override
+	{
+		Super::OnWorldBeginPlay(InWorld);
+		InWorld.SpawnActor<ASapienBiomeWorld>(FVector::ZeroVector, FRotator::ZeroRotator);
+	}
 
 	virtual void Tick(float DeltaTime) override
 	{

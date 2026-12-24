@@ -1,8 +1,13 @@
 #include "World/SWorldDebugPanel.h"
 #include "World/SapienClockSubsystem.h"
+#include "Entities/SapienEntityActor.h"
+#include "Entities/SapienEntityTypes.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem* InSubsystem)
@@ -48,6 +53,53 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		];
 	}
 
+	TSharedRef<SWrapBox> EventRow = SNew(SWrapBox).PreferredSize(600.f);
+	for (ESapienEvent Ev : { ESapienEvent::None, ESapienEvent::VolcanoEruption, ESapienEvent::Drought,
+		ESapienEvent::Flood, ESapienEvent::Sandstorm, ESapienEvent::Snowstorm,
+		ESapienEvent::Earthquake, ESapienEvent::LunarEclipse, ESapienEvent::SolarEclipse })
+	{
+		EventRow->AddSlot().Padding(2)
+		[
+			MakeButton(StaticEnum<ESapienEvent>()->GetDisplayValueAsText(Ev),
+				[Ev](FSapienClock& Clock) { Clock.CurrentEvent = Ev; })
+		];
+	}
+
+	TSharedRef<SWrapBox> EntityRow = SNew(SWrapBox).PreferredSize(600.f);
+	for (const FSapienEntityDef& Def : GetSapienEntityDefs())
+	{
+		EntityRow->AddSlot().Padding(2)
+		[
+			SNew(SButton)
+			.IsFocusable(false)
+			.Text(FText::FromString(FString::Printf(TEXT("+%s"), *Def.Name)))
+			.OnClicked_Lambda([this, Def]()
+			{
+				if (USapienClockSubsystem* Owner = Subsystem.Get())
+				{
+					if (UWorld* World = Owner->GetWorld())
+					{
+						FVector SpawnLoc = FVector(0.f, 0.f, Def.SphereRadius);
+						FRotator SpawnRot = FRotator::ZeroRotator;
+						if (APlayerController* PC = World->GetFirstPlayerController())
+						{
+							FVector CamLoc;
+							FRotator CamRot;
+							PC->GetPlayerViewPoint(CamLoc, CamRot);
+							SpawnLoc = CamLoc + CamRot.Vector() * 350.f;
+							SpawnRot = FRotator(0.f, CamRot.Yaw + 180.f, 0.f);
+						}
+						if (ASapienEntityActor* Actor = World->SpawnActor<ASapienEntityActor>(SpawnLoc, SpawnRot))
+						{
+							Actor->InitFromDef(Def);
+						}
+					}
+				}
+				return FReply::Handled();
+			})
+		];
+	}
+
 	ChildSlot
 	.HAlign(HAlign_Left)
 	.VAlign(VAlign_Top)
@@ -60,6 +112,8 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			+ SVerticalBox::Slot().AutoHeight()[ WeatherRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ MoonRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ TimeRow ]
+			+ SVerticalBox::Slot().AutoHeight()[ EventRow ]
+			+ SVerticalBox::Slot().AutoHeight()[ EntityRow ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(2)
 			[
 				SNew(STextBlock).Text(this, &SWorldDebugPanel::GetReadout)
@@ -92,10 +146,11 @@ FText SWorldDebugPanel::GetReadout() const
 	}
 	const FSapienClock& Clock = Owner->Clock;
 	return FText::FromString(FString::Printf(
-		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
+		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\nevent: %s\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
 		Clock.GetGameHour(), Clock.IsDay() ? TEXT("day") : TEXT("night"),
 		*StaticEnum<ESapienSeason>()->GetDisplayValueAsText(Clock.GetSeason()).ToString(),
 		*StaticEnum<EWeatherType>()->GetDisplayValueAsText(Clock.Weather).ToString(),
 		*StaticEnum<ESapienMoonPhase>()->GetDisplayValueAsText(Clock.GetMoonPhase()).ToString(),
+		*StaticEnum<ESapienEvent>()->GetDisplayValueAsText(Clock.CurrentEvent).ToString(),
 		Clock.GetVisibility(), Clock.GetTemperature(), Clock.GetMoonSkyLight(), Clock.GetTideLevel()));
 }
