@@ -1,0 +1,41 @@
+World System:
+- Seasons
+    - **Spring**: mild temperatures, some rain, new plants and greens grow
+    - **Summer**: warmer temperatures, less rain or snow, lots of ripe berries
+    - **Autumn**: cooler temperatures, more wind and rain, best time for harvests (grains, roots, and nuts)
+    - **Winter**: cold temperatures, more rain or snow, less food available and cold danger, (some animals hibernate)
+- Weather
+    - **Rain:** makes the ground wet, might lower hearing range
+    - **Snow:** covers the ground in white,makes walking slower
+    - **Sunny:** warmer temperature, easy to see far, might develop skin damage if no aloe vera.
+    - **Cloudy:** cooler temperature
+    - **Foggy:** hard to see far ahead
+
+- Events:
+    - Natural Disasters
+    - Lunar/Solar eclipses
+- Day/night cycle
+  - Day: higher visibility, warmer temps,  lower chance of rain/snow.
+  - Night: lower visibility, colder temps, higher chance of rain/snow.
+- Moon cycle
+
+- Climate:
+  - Highland:
+    - Mountains
+    - Cliffs
+    - Glacier
+    - Volcano
+    - Geyser
+  - Temperate:
+    - Valleys
+    - Forest
+    - Fertile land
+    - River
+    - Lakes/ponds
+    - Waterfall
+    - Caves
+  - Coastal:
+    - Ocean
+    - Beach
+    - Islands
+    - Desert

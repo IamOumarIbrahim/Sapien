@@ -1,0 +1,31 @@
+# Unreal Engine 5
+*/Binaries/
+*/Build/
+*/DerivedDataCache/
+*/Intermediate/
+*/Saved/
+*/.vs/
+*/.vscode/
+*/.idea/
+*.VC.db
+*.opensdf
+*.opendb
+*.sdf
+*.sln
+*.suo
+*.xcworkspace
+*.xcodeproj
+Makefile
+*.pro
+*.pri
+*.kdev4
+.p4ignore
+compile_commands.json
+.clangd/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
