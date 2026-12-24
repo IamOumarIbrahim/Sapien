@@ -1,0 +1,148 @@
+{
+
+    "seasons_temperature": {
+      "spring": {
+        "temp": 10,
+        "label": "mild"
+      },
+      "summer": {
+        "temp": 15,
+        "label": "hot"
+      },
+      "autumn": {
+        "temp": 10,
+        "label": "cool"
+      },
+      "winter": {
+        "temp": 0,
+        "label": "cold"
+      }
+    },
+    "weather": {
+      "rain": {
+        "temp_delta": -5,
+        "visibility": 5,
+        "wet_ground": 15
+      },
+      "snow": {
+        "temp_delta": -5,
+        "visibility": 0,
+        "slow_movement": 15
+      },
+      "sunny": {
+        "temp_delta": 15,
+        "visibility": 15,
+        "sunburn_risk_without_aloe": 15
+      },
+      "cloudy": {
+        "temp_delta": 5,
+        "visibility": 10,
+        "direct_sun": 0
+      },
+      "foggy": {
+        "temp_delta": -5,
+        "visibility": 0,
+        "mist": 15
+      }
+    },
+    "day_night_cycle": {
+      "day": {
+        "visibility": 15,
+        "rain_or_snow_chance": 0,
+        "temp_delta": 15
+      },
+      "night": {
+        "visibility": 0,
+        "rain_or_snow_chance": 10,
+        "temp_delta": -5
+      }
+    },
+    "moon_cycle": {
+      "new_moon": {
+        "sky_light": -5,
+        "tide_level": 0
+      },
+      "waxing_waning": {
+        "sky_light": 5,
+        "tide_level": 10
+      },
+      "full_moon": {
+        "sky_light": 15,
+        "tide_level": 15
+      }
+    }
+  },
+  "us_west_coast": {
+    "seasons_temperature": {
+      "spring": {
+        "temp": 10,
+        "label": "mild"
+      },
+      "summer": {
+        "temp": 15,
+        "label": "warm"
+      },
+      "autumn": {
+        "temp": 10,
+        "label": "cool"
+      },
+      "winter": {
+        "temp": 5,
+        "label": "cool_wet"
+      }
+    },
+    "weather": {
+      "rain": {
+        "temp_delta": -5,
+        "visibility": 5,
+        "wet_ground": 15
+      },
+      "snow": {
+        "temp_delta": -5,
+        "visibility": 0,
+        "slow_movement": 15
+      },
+      "sunny": {
+        "temp_delta": 15,
+        "visibility": 15,
+        "sunburn_risk_without_aloe": 10
+      },
+      "cloudy": {
+        "temp_delta": 5,
+        "visibility": 10,
+        "direct_sun": 0
+      },
+      "foggy": {
+        "temp_delta": -5,
+        "visibility": 0,
+        "mist": 15
+      }
+    },
+    "day_night_cycle": {
+      "day": {
+        "visibility": 15,
+        "rain_or_snow_chance": 0,
+        "temp_delta": 15
+      },
+      "night": {
+        "visibility": 5,
+        "rain_or_snow_chance": 10,
+        "temp_delta": -5
+      }
+    },
+    "moon_cycle": {
+      "new_moon": {
+        "sky_light": -5,
+        "tide_level": 0
+      },
+      "waxing_waning": {
+        "sky_light": 5,
+        "tide_level": 10
+      },
+      "full_moon": {
+        "sky_light": 15,
+        "tide_level": 15
+      }
+    }
+
+}
