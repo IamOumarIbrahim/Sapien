@@ -2,8 +2,10 @@
 #include "SapienCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Audio/SapienAudioSubsystem.h"
 #include "Entities/SapienCampfireActor.h"
 #include "Entities/SapienEntityActor.h"
+#include "Entities/SapienPickupActor.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PhysicsVolume.h"
@@ -167,9 +169,29 @@ bool ASapienCharacter::TryEatOrDrink()
 				return true;
 			}
 		}
+		for (TActorIterator<ASapienPickupActor> It(GetWorld()); It; ++It)
+		{
+			if (It->ItemName == TEXT("Berries") && FVector::Dist2D(Location, It->GetActorLocation()) < 250.f)
+			{
+				FoodBar = FMath::Min(MaxFoodBar, FoodBar + 20.f);
+				ThirstBar = FMath::Min(MaxThirstBar, ThirstBar + 6.f);
+				It->Destroy();
+				USapienAudioSubsystem::Cue(this, TEXT("pickup"), 0.7f);
+				return true;
+			}
+		}
 	}
 	if (ThirstBar < MaxThirstBar - 2.f)
 	{
+		for (TActorIterator<ASapienPickupActor> It(GetWorld()); It; ++It)
+		{
+			if (It->ItemName == TEXT("Fresh Water") && FVector::Dist2D(Location, It->GetActorLocation()) < 260.f)
+			{
+				ThirstBar = FMath::Min(MaxThirstBar, ThirstBar + 30.f);
+				USapienAudioSubsystem::Cue(this, TEXT("pickup"), 0.5f);
+				return true;
+			}
+		}
 		for (float Reach : { 0.f, 90.f, 180.f })
 		{
 			const FVector At = Location + GetActorForwardVector() * Reach;

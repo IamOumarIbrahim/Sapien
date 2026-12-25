@@ -25,7 +25,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-	enum class EStep : uint8 { Wake, Stick, Sticks, Flint, Fire, Spear, Hunt, Done };
+	enum class EStep : uint8 { Wake, Stick, Sticks, Flint, Fire, Spear, Hunt, Camp, Done };
 
 	UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
 	UPROPERTY() TArray<TObjectPtr<ASapienPickupActor>> Pickups;
@@ -36,7 +36,9 @@ private:
 	EStep Step = EStep::Wake;
 	float StepTime = 0.f;
 	float FleeTimer = 0.f;
+	float HintCooldown = 0.f;
 	FVector Start = FVector::ZeroVector;
+	FVector CampLocation = FVector::ZeroVector;
 
 	bool bTest = false;
 	float TestTime = 0.f;
@@ -45,6 +47,7 @@ private:
 	void Enter(EStep NewStep);
 	int32 Count(const TCHAR* Item) const;
 	FVector FindForestStart() const;
+	FVector FindCampLocation() const;
 	/** A dry, unobstructed spot on the ground near the given point. */
 	FVector ClearSpot(const FVector& Near, float Radius) const;
 	ASapienPickupActor* Drop(const TCHAR* Item, const FVector& At);
