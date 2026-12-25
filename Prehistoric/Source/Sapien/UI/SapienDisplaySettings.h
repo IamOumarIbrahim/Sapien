@@ -6,8 +6,10 @@
 struct FSapienDisplaySettings
 {
 	float Glare = 1.f;       // sun, moon and fire glare, 0..2
+	float SunGlare = 1.f;    // sun glare multiplier, 0..3
+	float MoonGlare = 1.f;   // moon glare multiplier, 0..3
 	float Bloom = 1.f;       // 0..2
-	float Brightness = 0.f;  // exposure offset in stops, -1..1
+	float Brightness = 0.f;  // exposure offset in stops, -1..3
 	float MotionBlur = 0.f;  // 0..1
 	float FieldOfView = 90.f;
 	float Gamma = 1.f;              // 0.7..1.4, above 1 lifts the mid tones

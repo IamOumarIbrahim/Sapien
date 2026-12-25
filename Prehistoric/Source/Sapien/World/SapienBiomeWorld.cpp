@@ -1,4 +1,5 @@
 #include "World/SapienBiomeWorld.h"
+#include "World/SapienCamp.h"
 #include "World/SapienTerrainGen.h"
 #include "World/SapienClockSubsystem.h"
 #include "Entities/SapienPickupActor.h"
@@ -773,7 +774,9 @@ void ASapienBiomeWorld::ApplyRenderDistance()
 		{
 			if (ISM->GetName().StartsWith(FString(Cull.Name) + TEXT("_")))
 			{
-				const float End = Cull.Metres * 100.f * Scales[GetRenderDistance()];
+				float End = Cull.Metres * 100.f * Scales[GetRenderDistance()];
+				// Staggered: every patch gets its own distance, between 70% and 130%, so no ring shows.
+				if (FadeStyle == EFadeStyle::Staggered) End *= 0.7f + 0.6f * (GetTypeHash(ISM->GetFName()) % 101) / 100.f;
 				ISM->SetCullDistances(FMath::RoundToInt(End * 0.9f), FMath::RoundToInt(End));
 			}
 		}
@@ -798,6 +801,8 @@ void ASapienBiomeWorld::BeginPlay()
 	Super::BeginPlay();
 
 	BuildWorld();
+	int32 Style = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SapienFade="), Style)) FadeStyle = EFadeStyle(FMath::Clamp(Style, 0, 2));
 	ApplyRenderDistance();
 
 	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
@@ -857,8 +862,20 @@ void ASapienBiomeWorld::BeginPlay()
 	SpawnOnTerrain(ASapienCraftingTableActor::StaticClass(), Camp.X, Camp.Y, 0.f);
 	SpawnOnTerrain(ASapienCampfireActor::StaticClass(), Camp.X, Camp.Y - 220.f, 0.f);
 
+	const FVector2D CampFire(Camp.X, Camp.Y - 220.f);
+	// Trees, shrubs and rocks give way to the camp.
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Growth(this);
+	for (UInstancedStaticMeshComponent* ISM : Growth)
+	{
+		const FVector Centre(CampFire, GetTerrainHeightAt(CampFire.X, CampFire.Y));
+		const TArray<int32> Inside = ISM->GetInstancesOverlappingSphere(Centre, SapienCamp::Radius, true);
+		if (!Inside.IsEmpty()) ISM->RemoveInstances(Inside);
+	}
+	SapienCamp::Build(*GetWorld(), *this, CampFire);
+	UE_LOG(LogTemp, Display, TEXT("Camp: fire at %s"), *CampFire.ToString());
+
 	ASapienGroundCover* Cover = GetWorld()->SpawnActor<ASapienGroundCover>();
-	Cover->Clearings = { FVector(Camp.X, Camp.Y, 130.f), FVector(Camp.X, Camp.Y - 220.f, 110.f) };
+	Cover->Clearings = { FVector(Camp.X, Camp.Y, 130.f), FVector(CampFire.X, CampFire.Y, 650.f) };
 	TInlineComponentArray<UInstancedStaticMeshComponent*> Scatter(this);
 	for (UInstancedStaticMeshComponent* ISM : Scatter)
 	{
