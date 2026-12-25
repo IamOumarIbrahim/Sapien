@@ -229,6 +229,7 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 		float SinkFraction;          // share of the mesh height buried
 		bool bAlignNormal;
 		bool bCollide;
+		bool bTreeVariety = false;   // non-uniform proportions, age skew, subtle lean & grove clustering
 	};
 
 	auto Set = [](const TCHAR* Asset, std::initializer_list<const TCHAR*> Names)
@@ -250,33 +251,40 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 	Deadwood.Append(Set(TEXT("dead_tree_trunk_02"), { TEXT("dead_tree_trunk_02_1k") }));
 	TArray<FString> Stumps = Set(TEXT("tree_stump_01"), { TEXT("tree_stump_01_1k") });
 	Stumps.Append(Set(TEXT("tree_stump_02"), { TEXT("tree_stump_02_1k") }));
+	const TArray<FString> Roots = Set(TEXT("root_cluster_01"), { TEXT("root_cluster_01_1k") });
 	const TArray<FString> Ferns = Set(TEXT("fern_02"), { TEXT("fern_02_a"), TEXT("fern_02_b"), TEXT("fern_02_c"), TEXT("fern_02_d") });
 	const TArray<FString> Bushes = Set(TEXT("shrub_02"), { TEXT("shrub_02_a"), TEXT("shrub_02_b"), TEXT("shrub_02_c"), TEXT("shrub_02_d") });
+	const TArray<FString> ForestBushes = Set(TEXT("shrub_03"), { TEXT("shrub_03_a"), TEXT("shrub_03_b"), TEXT("shrub_03_c"), TEXT("shrub_03_d") });
 	const TArray<FString> Rooibos = Set(TEXT("wild_rooibos_bush"), { TEXT("wild_rooibos_bush_a"), TEXT("wild_rooibos_bush_b"), TEXT("wild_rooibos_bush_d") });
 	const TArray<FString> Branches = Set(TEXT("dry_branches_medium_01"), { TEXT("dry_branches_medium_01_a"), TEXT("dry_branches_medium_01_b"), TEXT("dry_branches_medium_01_c") });
 	const TArray<FString> Stones = Set(TEXT("rock_07"), { TEXT("rock_07_1k") });
 
 	const FScatterSpec Specs[] = {
-		{ TEXT("Outcrop"),  Boulder,  EHabitat::Outcrop,     700, -590, 590, 2.5f, 7.0f, 0.55f, true,  true },
-		{ TEXT("Talus"),    Rocks,    EHabitat::Talus,      1500, -590, 150, 0.6f, 2.4f, 0.30f, true,  true },
-		{ TEXT("Mossy"),    Mossy,    EHabitat::Meadow,      650, -400, 330, 0.8f, 3.2f, 0.28f, true,  true },
-		{ TEXT("Conifer"),  Fir,      EHabitat::Conifer,    2000, -520, -90, 5.0f,10.0f, 0.03f, false, true },
-		{ TEXT("Woodland"), Tree,     EHabitat::Woodland,   1900, -230, 280, 6.0f,10.0f, 0.03f, false, true },
-		{ TEXT("Forest"),   Fir,      EHabitat::Woodland,    1400, -230, 220, 6.0f,11.0f, 0.03f, false, true },
-		{ TEXT("Lone"),     Tree,     EHabitat::Meadow,      600, -330, 330, 4.5f, 8.0f, 0.03f, false, true },
-		{ TEXT("Log"),      Deadwood, EHabitat::Woodland,    450, -230, 250, 2.0f, 4.5f, 0.18f, true,  true },
-		{ TEXT("Stump"),    Stumps,   EHabitat::Woodland,    420, -230, 250, 0.9f, 1.8f, 0.20f, true,  true },
-		{ TEXT("Branch"),   Branches, EHabitat::Understory, 1800, -330, 300, 0.7f, 1.6f, 0.12f, true,  false },
-		{ TEXT("Fern"),     Ferns,    EHabitat::Understory, 4500, -230, 250, 0.6f, 1.3f, 0.06f, true,  false },
-		{ TEXT("Shrub"),    Set(TEXT("shrub_04"), { TEXT("shrub_04_1k") }), EHabitat::Meadow, 3200, -360, 330, 0.8f, 2.0f, 0.08f, false, false },
-		{ TEXT("Bush"),     Bushes,   EHabitat::Meadow,     2200, -360, 330, 1.0f, 2.4f, 0.06f, false, false },
-		{ TEXT("Scrub"),    Rooibos,  EHabitat::Desert,      700,  200, 440, 0.6f, 1.4f, 0.06f, false, false },
-		{ TEXT("Pebbles"),  Stones,   EHabitat::Meadow,     1600, -450, 420, 0.25f,0.8f, 0.20f, true,  false },
+		{ TEXT("Outcrop"),  Boulder,      EHabitat::Outcrop,     700, -590, 590, 2.5f, 7.0f, 0.55f, true,  true },
+		{ TEXT("Talus"),    Rocks,        EHabitat::Talus,      1500, -590, 150, 0.6f, 2.4f, 0.30f, true,  true },
+		{ TEXT("Mossy"),    Mossy,        EHabitat::Meadow,      650, -400, 330, 0.8f, 3.2f, 0.28f, true,  true },
+		{ TEXT("Conifer"),  Fir,          EHabitat::Conifer,    1850, -520, -60, 6.5f,15.5f, 0.04f, false, true,  true },
+		{ TEXT("Woodland"), Tree,         EHabitat::Woodland,   1350, -230, 280, 5.0f,12.5f, 0.04f, false, true,  true },
+		{ TEXT("Forest"),   Fir,          EHabitat::Woodland,   1550, -230, 260, 7.0f,15.0f, 0.04f, false, true,  true },
+		{ TEXT("SaplingF"), Fir,          EHabitat::Understory,  550, -420, 260, 2.0f, 4.8f, 0.04f, false, false, true },
+		{ TEXT("SaplingB"), Tree,         EHabitat::Understory,  380, -230, 280, 2.2f, 4.5f, 0.04f, false, false, true },
+		{ TEXT("Lone"),     Tree,         EHabitat::Meadow,      420, -330, 330, 4.5f,10.5f, 0.04f, false, true,  true },
+		{ TEXT("LoneFir"),  Fir,          EHabitat::Meadow,      260, -330, 260, 6.0f,13.5f, 0.04f, false, true,  true },
+		{ TEXT("Log"),      Deadwood,     EHabitat::Woodland,    540, -230, 250, 2.2f, 5.0f, 0.18f, true,  true },
+		{ TEXT("Stump"),    Stumps,       EHabitat::Woodland,    480, -230, 250, 0.9f, 2.0f, 0.20f, true,  true },
+		{ TEXT("Roots"),    Roots,        EHabitat::Woodland,    380, -240, 250, 1.0f, 2.4f, 0.18f, true,  false },
+		{ TEXT("Branch"),   Branches,     EHabitat::Understory, 1800, -330, 300, 0.7f, 1.6f, 0.12f, true,  false },
+		{ TEXT("Fern"),     Ferns,        EHabitat::Understory, 4500, -230, 250, 0.6f, 1.4f, 0.06f, true,  false },
+		{ TEXT("UnderBush"),ForestBushes, EHabitat::Understory, 1400, -260, 260, 0.9f, 2.2f, 0.08f, false, false },
+		{ TEXT("Shrub"),    Set(TEXT("shrub_04"), { TEXT("shrub_04_1k") }), EHabitat::Meadow, 3000, -360, 330, 0.8f, 2.0f, 0.08f, false, false },
+		{ TEXT("Bush"),     Bushes,       EHabitat::Meadow,     2000, -360, 330, 1.0f, 2.4f, 0.06f, false, false },
+		{ TEXT("Scrub"),    Rooibos,      EHabitat::Desert,      700,  200, 440, 0.6f, 1.4f, 0.06f, false, false },
+		{ TEXT("Pebbles"),  Stones,       EHabitat::Meadow,     1600, -450, 420, 0.25f,0.8f, 0.20f, true,  false },
 		{ TEXT("Shore"),    Set(TEXT("coast_rocks_01"), { TEXT("coast_rocks_01_1k") }), EHabitat::Shore, 220, 360, 590, 1.5f, 5.0f, 0.35f, true, true },
-		{ TEXT("Coastal"),  Tree,     EHabitat::Meadow,      300,  200, 590, 4.0f, 7.0f, 0.03f, false, true },
+		{ TEXT("Coastal"),  Tree,         EHabitat::Meadow,      280,  200, 590, 4.0f, 9.0f, 0.04f, false, true,  true },
 		{ TEXT("Quiver"),   Set(TEXT("quiver_tree_01"), { TEXT("quiver_tree_01_1k") }), EHabitat::Desert, 220, 220, 440, 2.5f, 5.5f, 0.04f, false, true },
 		{ TEXT("Snag"),     Set(TEXT("dead_quiver_trunk"), { TEXT("dead_quiver_trunk_1k") }), EHabitat::Desert, 90, 220, 440, 1.5f, 3.5f, 0.05f, false, true },
-		{ TEXT("Driftwood"),Deadwood, EHabitat::Driftwood,   110,  390, 500, 1.2f, 3.0f, 0.15f, true,  true },
+		{ TEXT("Driftwood"),Deadwood,     EHabitat::Driftwood,   110,  390, 500, 1.2f, 3.0f, 0.15f, true,  true },
 		{ TEXT("Ribcage"),  One(TEXT("/Game/Environment/Traces/SM_Trace_MammothRibcage.SM_Trace_MammothRibcage")), EHabitat::Open, 24, -450, 350, 0, 0, 0.06f, true, true },
 		{ TEXT("Fossil"),   One(TEXT("/Game/Environment/Traces/SM_Trace_FossilSlab.SM_Trace_FossilSlab")),         EHabitat::Open, 45, -520, 520, 0, 0, 0.22f, true, true },
 		{ TEXT("Nest"),     One(TEXT("/Game/Environment/Traces/SM_Trace_GroundNest.SM_Trace_GroundNest")),         EHabitat::Open, 45, -220, 420, 0, 0, 0.14f, true, true },
@@ -351,14 +359,33 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 				{
 					continue;
 				}
-				const float S = Sp.SizeMax > 0.f ? Rng.FRandRange(Sp.SizeMin, Sp.SizeMax) * 100.f / MaxDim : Rng.FRandRange(0.9f, 1.3f);
+				if (Sp.bTreeVariety)
+				{
+					// Cluster trees into organic groves and glades instead of uniform orchard spacing.
+					const float Grove = FMath::PerlinNoise2D(FVector2D(X, Y) / 4800.f) + 0.45f * FMath::PerlinNoise2D(FVector2D(X + 19000.f, Y - 13000.f) / 1900.f);
+					if (Rng.FRand() > FMath::Clamp(0.55f + 0.75f * Grove, 0.08f, 1.0f))
+					{
+						continue;
+					}
+				}
+				const float SizeT = Sp.bTreeVariety ? FMath::Pow(Rng.FRand(), 1.35f) : Rng.FRand();
+				const float S = Sp.SizeMax > 0.f ? FMath::Lerp(Sp.SizeMin, Sp.SizeMax, SizeT) * 100.f / MaxDim : Rng.FRandRange(0.9f, 1.3f);
+				FVector Scale(S);
 				FQuat Rot(FVector::UpVector, Rng.FRandRange(0.f, 2.f * PI));
 				if (Sp.bAlignNormal)
 				{
 					Rot = FQuat::FindBetweenNormals(FVector::UpVector, N) * Rot;
 				}
-				const float Z = GetTerrainHeightAt(X, Y) - (Box.Min.Z + Box.GetSize().Z * Sp.SinkFraction) * S;
-				ISM->AddInstance(FTransform(Rot, FVector(X, Y, Z), FVector(S)));
+				else if (Sp.bTreeVariety)
+				{
+					const float AspectXY = Rng.FRandRange(0.84f, 1.18f);
+					const float AspectZ = Rng.FRandRange(0.88f, 1.24f);
+					Scale = FVector(S * AspectXY, S * AspectXY * Rng.FRandRange(0.93f, 1.07f), S * AspectZ);
+					const FQuat Lean(FRotator(Rng.FRandRange(-4.5f, 4.5f), 0.f, Rng.FRandRange(-4.5f, 4.5f)));
+					Rot = Lean * Rot;
+				}
+				const float Z = GetTerrainHeightAt(X, Y) - (Box.Min.Z + Box.GetSize().Z * Sp.SinkFraction) * Scale.Z;
+				ISM->AddInstance(FTransform(Rot, FVector(X, Y, Z), Scale));
 				++Placed;
 			}
 		}
@@ -440,8 +467,10 @@ void ASapienBiomeWorld::ApplyRenderDistance()
 	struct FCull { const TCHAR* Name; float Metres; };
 	static const FCull Culls[] = {
 		{ TEXT("Conifer"), 550 }, { TEXT("Woodland"), 550 }, { TEXT("Forest"), 550 }, { TEXT("Lone"), 550 },
+		{ TEXT("LoneFir"), 550 }, { TEXT("SaplingF"), 280 }, { TEXT("SaplingB"), 280 },
 		{ TEXT("Coastal"), 550 }, { TEXT("Quiver"), 450 },   { TEXT("Shore"), 450 },  { TEXT("Talus"), 300 },
-		{ TEXT("Mossy"), 300 },   { TEXT("Log"), 200 },      { TEXT("Stump"), 160 },  { TEXT("Driftwood"), 180 },
+		{ TEXT("Mossy"), 300 },   { TEXT("Log"), 200 },      { TEXT("Stump"), 160 },  { TEXT("Roots"), 160 },
+		{ TEXT("Driftwood"), 180 }, { TEXT("UnderBush"), 140 },
 		{ TEXT("Bush"), 150 },    { TEXT("Shrub"), 120 },    { TEXT("Scrub"), 120 },  { TEXT("Snag"), 250 },
 		{ TEXT("Fern"), 75 },     { TEXT("Branch"), 70 },    { TEXT("Pebbles"), 60 }, { TEXT("Ribcage"), 250 },
 		{ TEXT("Fossil"), 120 },  { TEXT("Nest"), 90 },
