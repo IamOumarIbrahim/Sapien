@@ -6,6 +6,7 @@
 
 class UProceduralMeshComponent;
 class UStaticMesh;
+class UMaterialInterface;
 
 UENUM()
 enum class ESapienBiome : uint8
@@ -58,10 +59,15 @@ private:
 
 	TArray<FLandmarkPlacement> Landmarks;
 
+	UPROPERTY()
+	UMaterialInterface* TerrainBiomeMaterial = nullptr;
+
 	void InitLandmarkSpecs();
 	void BuildHeightGrid();
 	void ConformHeightGridToLandmarks();
 	void BuildProceduralTerrainChunks(USceneComponent* Root);
 	void PlaceBiomeLandmarks(USceneComponent* Root);
+	void BuildBiomeDressingAndTraces(USceneComponent* Root);
 	void StartMapAuditSweep();
+	void StartBiomeDressingAuditSweep();
 };

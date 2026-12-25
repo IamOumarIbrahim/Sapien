@@ -1,10 +1,13 @@
 #include "World/SapienBiomeWorld.h"
+#include "World/SapienClockSubsystem.h"
 #include "Entities/SapienPickupActor.h"
 #include "Entities/SapienCraftingTableActor.h"
 #include "Entities/SapienEntityActor.h"
 #include "Entities/SapienEntityTypes.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
@@ -219,11 +222,18 @@ ASapienBiomeWorld::ASapienBiomeWorld()
 	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	RootComponent = Root;
 
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TerrainMatFinder(TEXT("/Game/Environment/Materials/M_Terrain_BiomeBlend.M_Terrain_BiomeBlend"));
+	if (TerrainMatFinder.Succeeded())
+	{
+		TerrainBiomeMaterial = TerrainMatFinder.Object;
+	}
+
 	InitLandmarkSpecs();
 	BuildHeightGrid();
 	ConformHeightGridToLandmarks();
 	BuildProceduralTerrainChunks(Root);
 	PlaceBiomeLandmarks(Root);
+	BuildBiomeDressingAndTraces(Root);
 }
 
 void ASapienBiomeWorld::BuildHeightGrid()
@@ -358,6 +368,10 @@ void ASapienBiomeWorld::BuildProceduralTerrainChunks(USceneComponent* Root)
 		TArray<FLinearColor> EmptyColors;
 		TArray<FProcMeshTangent> EmptyTangents;
 		Chunk->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UVs, EmptyColors, EmptyTangents, true);
+		if (TerrainBiomeMaterial)
+		{
+			Chunk->SetMaterial(0, TerrainBiomeMaterial);
+		}
 		Chunk->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Chunk->SetCollisionResponseToAllChannels(ECR_Block);
 	}
@@ -416,6 +430,16 @@ void ASapienBiomeWorld::InitLandmarkSpecs()
 		 13800.f,  1200.f,  1.0f, 160.f, 0.95f);
 	AddSpec(TEXT("TM_FertileLand"), TEXT("/Game/Environment/Temperate/SM_Temperate_FertileLand.SM_Temperate_FertileLand"),
 		  9500.f,-11000.f,  0.75f, 12.f, 0.92f);
+
+	// COASTAL BIOME (X in [+20000, +60000], grounded Coastal v5 landmarks!)
+	AddSpec(TEXT("CS_Desert"),      TEXT("/Game/Environment/Coastal/SM_Coastal_Desert.SM_Coastal_Desert"),
+		 28500.f,-10500.f,  0.85f, 15.f, 0.85f);
+	AddSpec(TEXT("CS_Beach"),       TEXT("/Game/Environment/Coastal/SM_Coastal_Beach.SM_Coastal_Beach"),
+		 39500.f,  8500.f,  0.75f,-12.f, 0.88f);
+	AddSpec(TEXT("CS_Islands"),     TEXT("/Game/Environment/Coastal/SM_Coastal_Islands.SM_Coastal_Islands"),
+		 49500.f, -9000.f,  0.85f, 22.f, 0.85f);
+	AddSpec(TEXT("CS_Ocean"),       TEXT("/Game/Environment/Coastal/SM_Coastal_Ocean.SM_Coastal_Ocean"),
+		 51500.f,  9500.f,  0.75f, -8.f, 0.85f);
 }
 
 void ASapienBiomeWorld::ConformHeightGridToLandmarks()
@@ -593,9 +617,146 @@ void ASapienBiomeWorld::PlaceBiomeLandmarks(USceneComponent* Root)
 		Comp->SetRelativeLocation(FVector(Lm.WorldX, Lm.WorldY, Lm.ComputedBaseZCm));
 		Comp->SetRelativeRotation(FRotator(0.f, Lm.YawDeg, 0.f));
 		Comp->SetRelativeScale3D(FVector(Lm.UniformScale));
+		if (TerrainBiomeMaterial)
+		{
+			const int32 NumMats = Comp->GetNumMaterials();
+			for (int32 m = 0; m < NumMats; ++m)
+			{
+				Comp->SetMaterial(m, TerrainBiomeMaterial);
+			}
+		}
 		Comp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Comp->SetCollisionResponseToAllChannels(ECR_Block);
 	}
+}
+
+void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
+{
+	struct FScatterSpec
+	{
+		const TCHAR* CompName;
+		const TCHAR* MeshPath;
+		int32 Count;
+		float MinX, MaxX;
+		float MinY, MaxY;
+		float MinZCm, MaxZCm;
+		float MaxSlopeDeg;
+		float ScaleMin, ScaleMax;
+		float SinkCm;
+		bool bAlignNormal;
+		bool bNearVolcano;
+	};
+
+	static const FScatterSpec Specs[] = {
+		// HIGHLAND BIOME ELEMENTS
+		{ TEXT("ISM_BasaltColumn"),  TEXT("/Game/Environment/Props/SM_Prop_BasaltColumn.SM_Prop_BasaltColumn"),     45, -56000.f, -26000.f,   1000.f,  18000.f, -500.f, 9000.f, 38.f, 0.85f, 1.65f, 22.f, false, true  },
+		{ TEXT("ISM_FumaroleVent"),  TEXT("/Game/Environment/Props/SM_Prop_FumaroleVent.SM_Prop_FumaroleVent"),     18, -55000.f, -28000.f,  -2000.f,  17500.f, -500.f, 6500.f, 28.f, 0.85f, 1.40f, 25.f, false, true  },
+		{ TEXT("ISM_TalusBoulder"),  TEXT("/Game/Environment/Props/SM_Prop_TalusBoulder.SM_Prop_TalusBoulder"),     90, -57000.f, -18000.f, -18000.f,  18000.f, -500.f, 9000.f, 44.f, 0.70f, 1.85f, 30.f, true,  false },
+		{ TEXT("ISM_AlpineConifer"), TEXT("/Game/Environment/Props/SM_Prop_AlpineConifer.SM_Prop_AlpineConifer"),   80, -44000.f, -17000.f, -18000.f,  18000.f,  400.f, 3200.f, 28.f, 0.75f, 1.45f, 28.f, false, false },
+
+		// TEMPERATE BIOME ELEMENTS
+		{ TEXT("ISM_FallenLog"),     TEXT("/Game/Environment/Props/SM_Prop_FallenLog.SM_Prop_FallenLog"),           42, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 3500.f, 24.f, 0.80f, 1.40f, 16.f, true,  false },
+		{ TEXT("ISM_FernCluster"),   TEXT("/Game/Environment/Props/SM_Prop_FernCluster.SM_Prop_FernCluster"),      140, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 3200.f, 30.f, 0.80f, 1.65f,  8.f, true,  false },
+		{ TEXT("ISM_MushroomPatch"), TEXT("/Game/Environment/Props/SM_Prop_MushroomPatch.SM_Prop_MushroomPatch"),   70, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 2600.f, 26.f, 0.85f, 1.50f,  6.f, true,  false },
+		{ TEXT("ISM_BerryBush"),     TEXT("/Game/Environment/Props/SM_Prop_BerryBush.SM_Prop_BerryBush"),           80, -18500.f,  18500.f, -17500.f,  17500.f, -100.f, 3200.f, 28.f, 0.80f, 1.45f, 14.f, false, false },
+
+		// COASTAL BIOME ELEMENTS
+		{ TEXT("ISM_SeaStack"),      TEXT("/Game/Environment/Props/SM_Prop_SeaStack.SM_Prop_SeaStack"),             24,  34000.f,  57000.f, -18000.f,  18000.f, -800.f, 3200.f, 42.f, 0.85f, 1.80f, 45.f, false, false },
+		{ TEXT("ISM_CoastalTree"),   TEXT("/Game/Environment/Props/SM_Prop_CoastalTree.SM_Prop_CoastalTree"),       52,  19000.f,  45000.f, -18000.f,  18000.f,  100.f, 2800.f, 26.f, 0.80f, 1.45f, 24.f, false, false },
+		{ TEXT("ISM_DuneGrass"),     TEXT("/Game/Environment/Props/SM_Prop_DuneGrass.SM_Prop_DuneGrass"),          145,  19000.f,  55000.f, -18000.f,  18000.f, -150.f, 2600.f, 32.f, 0.85f, 1.65f, 10.f, true,  false },
+		{ TEXT("ISM_Driftwood"),     TEXT("/Game/Environment/Props/SM_Prop_Driftwood.SM_Prop_Driftwood"),           44,  28000.f,  56000.f, -18000.f,  18000.f, -400.f, 1800.f, 25.f, 0.80f, 1.40f, 14.f, true,  false },
+
+		// PREHISTORIC TRACES (CROSS-BIOME PLEISTOCENE ECOSYSTEM)
+		{ TEXT("ISM_MammothRibcage"),TEXT("/Game/Environment/Traces/SM_Trace_MammothRibcage.SM_Trace_MammothRibcage"), 16, -45000.f,  35000.f, -15000.f,  15000.f, -100.f, 3500.f, 22.f, 0.90f, 1.35f, 12.f, true,  false },
+		{ TEXT("ISM_FossilSlab"),    TEXT("/Game/Environment/Traces/SM_Trace_FossilSlab.SM_Trace_FossilSlab"),         26, -52000.f,  52000.f, -17000.f,  17000.f, -300.f, 5500.f, 32.f, 0.85f, 1.45f, 16.f, true,  false },
+		{ TEXT("ISM_Trackway"),      TEXT("/Game/Environment/Traces/SM_Trace_Trackway.SM_Trace_Trackway"),             30, -35000.f,  42000.f, -14000.f,  14000.f, -100.f, 2800.f, 18.f, 0.95f, 1.30f,  4.f, true,  false },
+		{ TEXT("ISM_GroundNest"),    TEXT("/Game/Environment/Traces/SM_Trace_GroundNest.SM_Trace_GroundNest"),         24, -22000.f,  42000.f, -16000.f,  16000.f,    0.f, 2800.f, 20.f, 0.85f, 1.25f,  8.f, true,  false },
+	};
+
+	FRandomStream Rng(42026);
+	for (const FScatterSpec& Sp : Specs)
+	{
+		ConstructorHelpers::FObjectFinder<UStaticMesh> MeshFinder(Sp.MeshPath);
+		if (!MeshFinder.Succeeded() || !MeshFinder.Object)
+		{
+			continue;
+		}
+		UInstancedStaticMeshComponent* ISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Sp.CompName);
+		ISM->SetupAttachment(Root);
+		ISM->SetStaticMesh(MeshFinder.Object);
+		ISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		ISM->SetCollisionResponseToAllChannels(ECR_Block);
+
+		int32 Placed = 0;
+		for (int32 Attempt = 0; Attempt < Sp.Count * 10 && Placed < Sp.Count; ++Attempt)
+		{
+			const float X = Rng.FRandRange(Sp.MinX, Sp.MaxX);
+			const float Y = Rng.FRandRange(Sp.MinY, Sp.MaxY);
+
+			// Keep immediate player spawn (0, 0) clear
+			if (FMath::Abs(X) < 750.f && FMath::Abs(Y) < 750.f)
+			{
+				continue;
+			}
+			// Volcanic props cluster nearer to HL_Volcano (-48000, +9800)
+			if (Sp.bNearVolcano)
+			{
+				const float DVolc = FVector2D::Distance(FVector2D(X, Y), FVector2D(-48000.f, 9800.f));
+				if (DVolc > 22000.f && Rng.FRand() < 0.70f)
+				{
+					continue;
+				}
+			}
+
+			const float Z = GetTerrainHeightAt(X, Y);
+			if (Z < Sp.MinZCm || Z > Sp.MaxZCm)
+			{
+				continue;
+			}
+
+			// Estimate local surface normal via finite difference
+			const float Step = 250.f;
+			const float dHx = (GetTerrainHeightAt(X + Step, Y) - GetTerrainHeightAt(X - Step, Y)) / (2.f * Step);
+			const float dHy = (GetTerrainHeightAt(X, Y + Step) - GetTerrainHeightAt(X, Y - Step)) / (2.f * Step);
+			const FVector SurfN = FVector(-dHx, -dHy, 1.f).GetSafeNormal();
+			const float SlopeDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(SurfN.Z), -1.f, 1.f)));
+			if (SlopeDeg > Sp.MaxSlopeDeg)
+			{
+				continue;
+			}
+
+			const float Yaw = Rng.FRandRange(0.f, 360.f);
+			FQuat Rot = FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaw));
+			if (Sp.bAlignNormal)
+			{
+				const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, SurfN);
+				Rot = Tilt * Rot;
+			}
+			const float S = Rng.FRandRange(Sp.ScaleMin, Sp.ScaleMax);
+			ISM->AddInstance(FTransform(Rot, FVector(X, Y, Z - Sp.SinkCm), FVector(S)));
+			++Placed;
+		}
+	}
+
+	// Curated showcase prehistoric trace cluster near player spawn (+12m..+24m), aligned to exact surface normal!
+	auto AddCurated = [this](const TCHAR* CompName, float X, float Y, float Yaw, float Scale, float Sink)
+	{
+		if (UInstancedStaticMeshComponent* ISM = Cast<UInstancedStaticMeshComponent>(GetDefaultSubobjectByName(CompName)))
+		{
+			const float Z = GetTerrainHeightAt(X, Y);
+			const float Step = 150.f;
+			const float dHx = (GetTerrainHeightAt(X + Step, Y) - GetTerrainHeightAt(X - Step, Y)) / (2.f * Step);
+			const float dHy = (GetTerrainHeightAt(X, Y + Step) - GetTerrainHeightAt(X, Y - Step)) / (2.f * Step);
+			const FVector SurfN = FVector(-dHx, -dHy, 1.f).GetSafeNormal();
+			const FQuat YawQ(FVector::UpVector, FMath::DegreesToRadians(Yaw));
+			const FQuat TiltQ = FQuat::FindBetweenNormals(FVector::UpVector, SurfN);
+			ISM->AddInstance(FTransform(TiltQ * YawQ, FVector(X, Y, Z - Sink), FVector(Scale)));
+		}
+	};
+	AddCurated(TEXT("ISM_MammothRibcage"), 1650.f, -900.f,  35.f, 1.15f, 22.f);
+	AddCurated(TEXT("ISM_Trackway"),       1100.f, -550.f, -20.f, 1.10f, 10.f);
+	AddCurated(TEXT("ISM_FossilSlab"),     1950.f, -350.f,  70.f, 1.15f, 20.f);
+	AddCurated(TEXT("ISM_GroundNest"),     1250.f,-1250.f,  15.f, 1.05f, 16.f);
 }
 
 ESapienBiome ASapienBiomeWorld::GetBiomeAtLocation(const FVector& Location) const
@@ -699,6 +860,68 @@ void ASapienBiomeWorld::BeginPlay()
 	{
 		StartMapAuditSweep();
 	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("SapienBiomeAudit")))
+	{
+		StartBiomeDressingAuditSweep();
+	}
+}
+
+void ASapienBiomeWorld::StartBiomeDressingAuditSweep()
+{
+	// Set bright mid-morning daylight (~10:30 AM) so PBR textures, props, and traces are clearly inspectable
+	if (USapienClockSubsystem* ClockSub = GetWorld()->GetSubsystem<USapienClockSubsystem>())
+	{
+		ClockSub->Clock.Elapsed = FSapienClock::DaySeconds * 0.1875;
+	}
+
+	struct FShot { const TCHAR* Name; FVector CamXYOff; FVector LookXYOff; };
+	static const FShot Shots[] = {
+		{ TEXT("01_traces_near_spawn"),    FVector(   850.f,  -150.f,  460.f), FVector( 1550.f,  -850.f,   20.f) },
+		{ TEXT("02_highland_volcano_snow"),FVector(-32000.f,  2000.f, 1800.f), FVector(-48000.f,  9800.f,  700.f) },
+		{ TEXT("03_temperate_valley_props"),FVector( -6000.f,  2000.f,  950.f), FVector(  2500.f,  9000.f,  150.f) },
+		{ TEXT("04_coastal_beach_dunes"),  FVector( 24000.f,  1500.f, 1200.f), FVector( 41000.f,  6500.f,  150.f) },
+		{ TEXT("05_coastal_desert_islands"),FVector(20000.f, -3500.f, 1400.f), FVector( 35000.f,-10000.f,  150.f) },
+		{ TEXT("06_world_3biome_overview"),FVector( -2000.f,-19500.f,14500.f), FVector(  2000.f,  2000.f,  200.f) },
+	};
+
+	const FString OutDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("BiomeAudit"));
+	IFileManager::Get().MakeDirectory(*OutDir, true);
+	TSharedRef<int32> StepIdx = MakeShared<int32>(0);
+	constexpr int32 NumShots = UE_ARRAY_COUNT(Shots);
+	auto TimerHandle = MakeShared<FTimerHandle>();
+	GetWorldTimerManager().SetTimer(*TimerHandle, [this, StepIdx, TimerHandle, OutDir]()
+	{
+		const int32 Step = *StepIdx;
+		const int32 ShotIndex = Step / 2;
+		const bool bCap = (Step % 2) == 1;
+		if (ShotIndex >= NumShots)
+		{
+			GetWorldTimerManager().ClearTimer(*TimerHandle);
+			FPlatformMisc::RequestExit(false);
+			return;
+		}
+		const FShot& S = Shots[ShotIndex];
+		if (!bCap)
+		{
+			if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+			{
+				if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+				{
+					Char->SetFlyMode(true);
+					const FVector CamPos(S.CamXYOff.X, S.CamXYOff.Y, GetTerrainHeightAt(S.CamXYOff.X, S.CamXYOff.Y) + S.CamXYOff.Z);
+					const FVector TargetPos(S.LookXYOff.X, S.LookXYOff.Y, GetTerrainHeightAt(S.LookXYOff.X, S.LookXYOff.Y) + S.LookXYOff.Z);
+					const FRotator LookRot = (TargetPos - CamPos).Rotation();
+					Char->SetActorLocationAndRotation(CamPos, FRotator(0.f, LookRot.Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+					PC->SetControlRotation(LookRot);
+				}
+			}
+		}
+		else
+		{
+			FScreenshotRequest::RequestScreenshot(FPaths::Combine(OutDir, FString::Printf(TEXT("%s.png"), S.Name)), false, false);
+		}
+		++(*StepIdx);
+	}, 0.60f, true, 1.8f);
 }
 
 void ASapienBiomeWorld::StartMapAuditSweep()
