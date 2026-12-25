@@ -199,7 +199,7 @@ void ASapienWeatherFX::Direct(float DeltaSeconds, FSapienClock& Clock, const FVe
 
 	const SapienTerrain::Climate C = SapienTerrain::ClimateAt(Eye.X * 0.01f, Eye.Y * 0.01f);
 	const ESapienSeason Season = Clock.GetSeason();
-	const float Night = Clock.IsDay() ? 0.6f : 1.4f;
+	const float NightFactor = Clock.IsDay() ? 0.6f : 1.4f;
 	float W[6] = { 3.f, 1.f, 0.f, 2.f, 2.f, 0.8f }; // Clear, Rain, Snow, Sunny, Cloudy, Foggy
 	switch (Season)
 	{
@@ -208,8 +208,8 @@ void ASapienWeatherFX::Direct(float DeltaSeconds, FSapienClock& Clock, const FVe
 	case ESapienSeason::Autumn: W[1] = 3.f; W[4] = 3.f; W[5] = 1.5f; break;
 	case ESapienSeason::Winter: W[1] = 1.f; W[2] = 3.f; W[3] = 0.5f; W[4] = 3.f; break;
 	}
-	W[1] *= Night * (1.f + 1.5f * C.Rainforest) * (1.f - 0.9f * C.Desert);
-	W[2] = (W[2] + 3.f * C.Snow) * Night * (1.f - C.Desert);
+	W[1] *= NightFactor * (1.f + 1.5f * C.Rainforest) * (1.f - 0.9f * C.Desert);
+	W[2] = (W[2] + 3.f * C.Snow) * NightFactor * (1.f - C.Desert);
 	W[3] *= 1.f + 3.f * C.Desert;
 	W[5] *= 1.f + 2.f * C.Rainforest;
 	float Total = 0.f;

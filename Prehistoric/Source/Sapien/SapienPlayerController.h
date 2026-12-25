@@ -71,6 +71,9 @@ protected:
 	void CycleRenderDistance();
 	void ResumeGame();
 	void RestartLevel();
+	/** Reloads into the opening cutscene. */
+	void NewGame();
+	TWeakObjectPtr<class ASapienIntroCutscene> Intro;
 	void QuitGame();
 
 	/** Returns true if the player should use UMG touch controls */

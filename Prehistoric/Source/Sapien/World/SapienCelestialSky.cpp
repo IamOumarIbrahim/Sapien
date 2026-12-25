@@ -596,7 +596,7 @@ void ASapienCelestialSky::StartSkyAuditSweep()
 					TActorIterator<ASapienBiomeWorld> It(GetWorld());
 					if (It) TerrainZ = It->GetTerrainHeightAt(CamX, CamY);
 
-					const FVector CamPos(CamX, CamY, TerrainZ + 2200.f);
+					const FVector CamPos(CamX, CamY, TerrainZ + 5500.f);
 					// Compute Sun direction first so aim matches exact sky direction
 					UpdateCelestialBodies(0.f);
 					FRotator LookRot(S.PitchDeg, S.YawDeg, 0.f);
@@ -608,7 +608,7 @@ void ASapienCelestialSky::StartSkyAuditSweep()
 					else if (ShotIndex == 9)
 					{
 						// Aim Panel 10 (New Moon + Milky Way) directly toward the live rotated Sagittarius Galactic Core & Great Rift!
-						const FVector GalCenterLocal = FVector(0.62f, 0.68f, 0.39f).GetSafeNormal();
+						const FVector GalCenterLocal(-0.055f, 0.873f, -0.485f); // RA 266.4, Dec -29 in dome space
 						FVector GalWorld = StarDomeComp->GetRelativeRotation().RotateVector(GalCenterLocal);
 						if (GalWorld.Z < 0.15f)
 						{

@@ -25,6 +25,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "World/SapienBiomeWorld.h"
+#include "Cinematics/SapienIntroCutscene.h"
 
 ASapienPlayerController::ASapienPlayerController()
 {
@@ -43,7 +44,16 @@ void ASapienPlayerController::BeginPlay()
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
 			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
 			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit"));
-		if (bSkipTitle)
+		const bool bIntro = GetWorld()->URL.HasOption(TEXT("SapienIntro")) || FParse::Param(Cmd, TEXT("SapienIntroShots"));
+		if (bIntro)
+		{
+			// The HUD appears once the opening has played or been skipped.
+			SetShowMouseCursor(false);
+			SetInputMode(FInputModeGameOnly());
+			Intro = GetWorld()->SpawnActor<ASapienIntroCutscene>();
+			Intro->OnFinished.BindUObject(this, &ASapienPlayerController::ShowHud);
+		}
+		else if (bSkipTitle)
 		{
 			ShowHud();
 			SetShowMouseCursor(false);
@@ -191,7 +201,7 @@ void ASapienPlayerController::ShowMenu(bool bPauseMenu)
 	HideMenu();
 	SAssignNew(Menu, SSapienMenu)
 		.bPauseMenu(bPauseMenu)
-		.OnPrimary(FSimpleDelegate::CreateUObject(this, bPauseMenu ? &ASapienPlayerController::ResumeGame : &ASapienPlayerController::RestartLevel))
+		.OnPrimary(FSimpleDelegate::CreateUObject(this, bPauseMenu ? &ASapienPlayerController::ResumeGame : &ASapienPlayerController::NewGame))
 		.OnRestart(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::RestartLevel))
 		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::QuitGame))
 		.OnRenderDistance(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::CycleRenderDistance));
@@ -223,7 +233,7 @@ void ASapienPlayerController::CycleRenderDistance()
 
 void ASapienPlayerController::OpenPauseMenu()
 {
-	if (!Menu.IsValid())
+	if (!Menu.IsValid() && !Intro.IsValid())
 	{
 		SetPause(true);
 		ShowMenu(true);
@@ -243,6 +253,11 @@ void ASapienPlayerController::ResumeGame()
 void ASapienPlayerController::RestartLevel()
 {
 	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, TEXT("SapienPlay"));
+}
+
+void ASapienPlayerController::NewGame()
+{
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, TEXT("SapienPlay?SapienIntro"));
 }
 
 void ASapienPlayerController::QuitGame()
