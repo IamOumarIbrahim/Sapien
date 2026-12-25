@@ -648,29 +648,27 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 	};
 
 	static const FScatterSpec Specs[] = {
-		// HIGHLAND BIOME ELEMENTS
-		{ TEXT("ISM_BasaltColumn"),  TEXT("/Game/Environment/Props/SM_Prop_BasaltColumn.SM_Prop_BasaltColumn"),     45, -56000.f, -26000.f,   1000.f,  18000.f, -500.f, 9000.f, 38.f, 0.85f, 1.65f, 22.f, false, true  },
-		{ TEXT("ISM_FumaroleVent"),  TEXT("/Game/Environment/Props/SM_Prop_FumaroleVent.SM_Prop_FumaroleVent"),     18, -55000.f, -28000.f,  -2000.f,  17500.f, -500.f, 6500.f, 28.f, 0.85f, 1.40f, 25.f, false, true  },
-		{ TEXT("ISM_TalusBoulder"),  TEXT("/Game/Environment/Props/SM_Prop_TalusBoulder.SM_Prop_TalusBoulder"),     90, -57000.f, -18000.f, -18000.f,  18000.f, -500.f, 9000.f, 44.f, 0.70f, 1.85f, 30.f, true,  false },
-		{ TEXT("ISM_AlpineConifer"), TEXT("/Game/Environment/Props/SM_Prop_AlpineConifer.SM_Prop_AlpineConifer"),   80, -44000.f, -17000.f, -18000.f,  18000.f,  400.f, 3200.f, 28.f, 0.75f, 1.45f, 28.f, false, false },
+		// HIGHLAND BIOME ELEMENTS (Poly Haven CC0 Photogrammetry)
+		{ TEXT("ISM_TalusBoulder"),   TEXT("/Game/Environment/PropsRealistic/boulder_01/boulder_01_1k/StaticMeshes/boulder_01_1k.boulder_01_1k"),                         85, -57000.f, -18000.f, -18000.f,  18000.f, -500.f, 9000.f, 44.f, 1.10f, 2.35f, 28.f, true,  false },
+		{ TEXT("ISM_AlpineConifer"),  TEXT("/Game/Environment/PropsRealistic/GameReady/SM_Realistic_FirTree.SM_Realistic_FirTree"),                                       55, -45000.f, -17000.f, -18000.f,  18000.f,  400.f, 3400.f, 28.f, 0.85f, 1.35f, 22.f, false, false },
 
-		// TEMPERATE BIOME ELEMENTS
-		{ TEXT("ISM_FallenLog"),     TEXT("/Game/Environment/Props/SM_Prop_FallenLog.SM_Prop_FallenLog"),           42, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 3500.f, 24.f, 0.80f, 1.40f, 16.f, true,  false },
-		{ TEXT("ISM_FernCluster"),   TEXT("/Game/Environment/Props/SM_Prop_FernCluster.SM_Prop_FernCluster"),      140, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 3200.f, 30.f, 0.80f, 1.65f,  8.f, true,  false },
-		{ TEXT("ISM_MushroomPatch"), TEXT("/Game/Environment/Props/SM_Prop_MushroomPatch.SM_Prop_MushroomPatch"),   70, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 2600.f, 26.f, 0.85f, 1.50f,  6.f, true,  false },
-		{ TEXT("ISM_BerryBush"),     TEXT("/Game/Environment/Props/SM_Prop_BerryBush.SM_Prop_BerryBush"),           80, -18500.f,  18500.f, -17500.f,  17500.f, -100.f, 3200.f, 28.f, 0.80f, 1.45f, 14.f, false, false },
+		// TEMPERATE BIOME ELEMENTS (Poly Haven CC0 Photogrammetry)
+		{ TEXT("ISM_TemperateTree"),  TEXT("/Game/Environment/PropsRealistic/GameReady/SM_Realistic_IslandTree.SM_Realistic_IslandTree"),                                 38, -18500.f,  18500.f, -17500.f,  17500.f,    0.f, 3200.f, 25.f, 1.10f, 1.60f, 20.f, false, false },
+		{ TEXT("ISM_FallenLog"),      TEXT("/Game/Environment/PropsRealistic/dead_tree_trunk/dead_tree_trunk_1k/StaticMeshes/dead_tree_trunk_1k.dead_tree_trunk_1k"),     52, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 3500.f, 24.f, 1.00f, 1.65f, 14.f, true,  false },
+		{ TEXT("ISM_FernCluster"),    TEXT("/Game/Environment/PropsRealistic/fern_02/fern_02_1k/StaticMeshes/fern_02_b.fern_02_b"),                                      150, -18500.f,  18500.f, -17500.f,  17500.f, -200.f, 3200.f, 30.f, 1.30f, 2.20f,  6.f, true,  false },
+		{ TEXT("ISM_WoodlandShrub"),  TEXT("/Game/Environment/PropsRealistic/shrub_04/shrub_04_1k/StaticMeshes/shrub_04_1k.shrub_04_1k"),                                 90, -18500.f,  18500.f, -17500.f,  17500.f, -100.f, 3200.f, 28.f, 2.80f, 4.50f,  8.f, false, false },
 
-		// COASTAL BIOME ELEMENTS
-		{ TEXT("ISM_SeaStack"),      TEXT("/Game/Environment/Props/SM_Prop_SeaStack.SM_Prop_SeaStack"),             24,  34000.f,  57000.f, -18000.f,  18000.f, -800.f, 3200.f, 42.f, 0.85f, 1.80f, 45.f, false, false },
-		{ TEXT("ISM_CoastalTree"),   TEXT("/Game/Environment/Props/SM_Prop_CoastalTree.SM_Prop_CoastalTree"),       52,  19000.f,  45000.f, -18000.f,  18000.f,  100.f, 2800.f, 26.f, 0.80f, 1.45f, 24.f, false, false },
-		{ TEXT("ISM_DuneGrass"),     TEXT("/Game/Environment/Props/SM_Prop_DuneGrass.SM_Prop_DuneGrass"),          145,  19000.f,  55000.f, -18000.f,  18000.f, -150.f, 2600.f, 32.f, 0.85f, 1.65f, 10.f, true,  false },
-		{ TEXT("ISM_Driftwood"),     TEXT("/Game/Environment/Props/SM_Prop_Driftwood.SM_Prop_Driftwood"),           44,  28000.f,  56000.f, -18000.f,  18000.f, -400.f, 1800.f, 25.f, 0.80f, 1.40f, 14.f, true,  false },
+		// COASTAL BIOME ELEMENTS (Poly Haven CC0 Photogrammetry)
+		{ TEXT("ISM_ShoreRocks"),     TEXT("/Game/Environment/PropsRealistic/coast_rocks_01/coast_rocks_01_1k/StaticMeshes/coast_rocks_01_1k.coast_rocks_01_1k"),         28,  34000.f,  57000.f, -18000.f,  18000.f, -800.f, 3200.f, 40.f, 0.18f, 0.32f, 35.f, true,  false },
+		{ TEXT("ISM_CoastalTree"),    TEXT("/Game/Environment/PropsRealistic/GameReady/SM_Realistic_IslandTree.SM_Realistic_IslandTree"),                                 45,  19000.f,  46000.f, -18000.f,  18000.f,  100.f, 2800.f, 26.f, 1.15f, 1.65f, 20.f, false, false },
+		{ TEXT("ISM_DesertQuiver"),   TEXT("/Game/Environment/PropsRealistic/quiver_tree_01/quiver_tree_01_1k/StaticMeshes/quiver_tree_01_1k.quiver_tree_01_1k"),         48,  20000.f,  52000.f, -18000.f,   4000.f, -150.f, 2600.f, 30.f, 1.10f, 1.70f, 16.f, false, false },
+		{ TEXT("ISM_Driftwood"),      TEXT("/Game/Environment/PropsRealistic/dead_tree_trunk/dead_tree_trunk_1k/StaticMeshes/dead_tree_trunk_1k.dead_tree_trunk_1k"),     38,  28000.f,  56000.f, -18000.f,  18000.f, -400.f, 1800.f, 25.f, 0.75f, 1.25f, 12.f, true,  false },
 
 		// PREHISTORIC TRACES (CROSS-BIOME PLEISTOCENE ECOSYSTEM)
-		{ TEXT("ISM_MammothRibcage"),TEXT("/Game/Environment/Traces/SM_Trace_MammothRibcage.SM_Trace_MammothRibcage"), 16, -45000.f,  35000.f, -15000.f,  15000.f, -100.f, 3500.f, 22.f, 0.90f, 1.35f, 12.f, true,  false },
-		{ TEXT("ISM_FossilSlab"),    TEXT("/Game/Environment/Traces/SM_Trace_FossilSlab.SM_Trace_FossilSlab"),         26, -52000.f,  52000.f, -17000.f,  17000.f, -300.f, 5500.f, 32.f, 0.85f, 1.45f, 16.f, true,  false },
-		{ TEXT("ISM_Trackway"),      TEXT("/Game/Environment/Traces/SM_Trace_Trackway.SM_Trace_Trackway"),             30, -35000.f,  42000.f, -14000.f,  14000.f, -100.f, 2800.f, 18.f, 0.95f, 1.30f,  4.f, true,  false },
-		{ TEXT("ISM_GroundNest"),    TEXT("/Game/Environment/Traces/SM_Trace_GroundNest.SM_Trace_GroundNest"),         24, -22000.f,  42000.f, -16000.f,  16000.f,    0.f, 2800.f, 20.f, 0.85f, 1.25f,  8.f, true,  false },
+		{ TEXT("ISM_MammothRibcage"), TEXT("/Game/Environment/Traces/SM_Trace_MammothRibcage.SM_Trace_MammothRibcage"),                                                   16, -45000.f,  35000.f, -15000.f,  15000.f, -100.f, 3500.f, 22.f, 0.90f, 1.35f, 18.f, true,  false },
+		{ TEXT("ISM_FossilSlab"),     TEXT("/Game/Environment/Traces/SM_Trace_FossilSlab.SM_Trace_FossilSlab"),                                                           26, -52000.f,  52000.f, -17000.f,  17000.f, -300.f, 5500.f, 32.f, 0.85f, 1.45f, 18.f, true,  false },
+		{ TEXT("ISM_Trackway"),       TEXT("/Game/Environment/Traces/SM_Trace_Trackway.SM_Trace_Trackway"),                                                               30, -35000.f,  42000.f, -14000.f,  14000.f, -100.f, 2800.f, 18.f, 0.95f, 1.30f,  8.f, true,  false },
+		{ TEXT("ISM_GroundNest"),     TEXT("/Game/Environment/Traces/SM_Trace_GroundNest.SM_Trace_GroundNest"),                                                           24, -22000.f,  42000.f, -16000.f,  16000.f,    0.f, 2800.f, 20.f, 0.85f, 1.25f, 12.f, true,  false },
 	};
 
 	FRandomStream Rng(42026);
@@ -733,7 +731,8 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 				Rot = Tilt * Rot;
 			}
 			const float S = Rng.FRandRange(Sp.ScaleMin, Sp.ScaleMax);
-			ISM->AddInstance(FTransform(Rot, FVector(X, Y, Z - Sp.SinkCm), FVector(S)));
+			const float MeshMinZ = MeshFinder.Object->GetBoundingBox().Min.Z * S;
+			ISM->AddInstance(FTransform(Rot, FVector(X, Y, Z - MeshMinZ - Sp.SinkCm), FVector(S)));
 			++Placed;
 		}
 	}
