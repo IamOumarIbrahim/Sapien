@@ -27,7 +27,12 @@ def import_tex(filename, asset_name, is_normal=False):
 
 t_moon_alb = import_tex("T_Celestial_MoonAlbedo.png", "T_Celestial_MoonAlbedo", False)
 t_moon_nrm = import_tex("T_Celestial_MoonNormal.png", "T_Celestial_MoonNormal", True)
-t_stars    = import_tex("T_Celestial_Starfield.png",  "T_Celestial_Starfield",  False)
+t_stars    = import_tex("T_Celestial_StarmapNASA.png", "T_Celestial_StarmapNASA", False)
+# Stars are one or two texels wide: no mips (they would fade out), no block-noisy BC1, always resident.
+t_stars.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_BC7)
+t_stars.set_editor_property("mip_gen_settings", unreal.TextureMipGenSettings.TMGS_NO_MIPMAPS)
+t_stars.set_editor_property("never_stream", True)
+eal.save_loaded_asset(t_stars)
 t_sun      = import_tex("T_Celestial_Sun.png",        "T_Celestial_Sun",        False)
 t_corona   = import_tex("T_Celestial_Corona.png",     "T_Celestial_Corona",     False)
 t_halo     = import_tex("T_Celestial_MoonHalo.png",   "T_Celestial_MoonHalo",   False)
@@ -199,8 +204,30 @@ m_star = make_material("M_Celestial_StarDome")
 m_star.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
 m_star.set_editor_property("two_sided", True)
 
-st_tex = mel.create_material_expression(m_star, unreal.MaterialExpressionTextureSample, -720, -140)
-st_tex.texture = t_stars
+# Sample by view direction, not by the sphere's mesh UVs (those stretch and pinch the sky).
+wpos = mel.create_material_expression(m_star, unreal.MaterialExpressionWorldPosition, -1400, -140)
+lpos = mel.create_material_expression(m_star, unreal.MaterialExpressionTransformPosition, -1200, -140)
+lpos.set_editor_property("transform_source_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD)
+lpos.set_editor_property("transform_type", unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+mel.connect_material_expressions(wpos, "", lpos, "")
+tobj = mel.create_material_expression(m_star, unreal.MaterialExpressionTextureObject, -1200, 20)
+tobj.set_editor_property("texture", t_stars)
+st_tex = mel.create_material_expression(m_star, unreal.MaterialExpressionCustom, -900, -140)
+inputs = []
+for n in ("P", "Tex"):
+    ci = unreal.CustomInput()
+    ci.set_editor_property("input_name", n)
+    inputs.append(ci)
+st_tex.set_editor_property("inputs", inputs)
+st_tex.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+# Map: equatorial, RA 0h in the middle, RA increasing to the left. Y is flipped for UE's left-handed axes.
+st_tex.set_editor_property("code", """float3 d = normalize(P);
+float2 uv = float2(frac(0.5 - atan2(-d.y, d.x) / 6.2831853), acos(clamp(d.z, -1.0, 1.0)) / 3.14159265);
+float3 t = Texture2DSampleLevel(Tex, TexSampler, uv, 0).rgb;
+// Keep the gaps between stars black; stars and the galaxy stay bright.
+return t * t / (t + 0.010) * 3.2;""")
+mel.connect_material_expressions(lpos, "", st_tex, "P")
+mel.connect_material_expressions(tobj, "", st_tex, "Tex")
 st_int = add_scalar(m_star, "StarIntensity", 1.0, -720, 80)
 
 # Direction Z from dome center using -VertexNormalWS (sphere normals point outward; for inner dome, Z = VertexNormalWS.Z)
@@ -220,7 +247,7 @@ mel.connect_material_expressions(c_e0, "", ext_step, "Min")
 mel.connect_material_expressions(c_e1, "", ext_step, "Max")
 mel.connect_material_expressions(mask_z, "", ext_step, "Value")
 
-st_m1 = add_op(m_star, unreal.MaterialExpressionMultiply, st_tex, st_int, -420, -40, "RGB", "")
+st_m1 = add_op(m_star, unreal.MaterialExpressionMultiply, st_tex, st_int, -420, -40, "", "")
 st_m2 = add_op(m_star, unreal.MaterialExpressionMultiply, st_m1, ext_step, -220, 20)
 
 # Subtle atmospheric horizon glow (cool deep navy at night, 360-deg warm orange during Solar Eclipse Totality!)
@@ -236,8 +263,8 @@ mel.connect_material_expressions(c_p5, "", h_pow, "Exp")
 
 # Above-horizon mask so glow doesn't leak below ground
 above_h = mel.create_material_expression(m_star, unreal.MaterialExpressionSmoothStep, -320, 620)
-c_ah0 = add_const(m_star, -0.02, -480, 620)
-c_ah1 = add_const(m_star,  0.03, -480, 700)
+c_ah0 = add_const(m_star, -0.20, -480, 620)
+c_ah1 = add_const(m_star, -0.06, -480, 700)
 mel.connect_material_expressions(c_ah0, "", above_h, "Min")
 mel.connect_material_expressions(c_ah1, "", above_h, "Max")
 mel.connect_material_expressions(mask_z, "", above_h, "Value")

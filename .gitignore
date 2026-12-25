@@ -33,3 +33,4 @@ Thumbs.db
 # Regenerable by process_audio.py
 Prehistoric/ArtSource/Audio/wav/
 __pycache__/
+Prehistoric/ArtSource/Sky/cache/

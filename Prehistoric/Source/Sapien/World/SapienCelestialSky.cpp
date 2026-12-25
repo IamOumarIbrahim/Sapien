@@ -443,8 +443,8 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 			const bool bIsDusk = (DayFrac > 0.45f && DayFrac < 0.72f);
 			const FLinearColor TwiHoriz = bIsDusk ? FLinearColor(0.32f, 0.15f, 0.16f, 1.f) : FLinearColor(0.26f, 0.17f, 0.14f, 1.f);
 			const FLinearColor TwiZenith = FLinearColor(0.032f, 0.058f, 0.145f, 1.f);
-			const FLinearColor MidHoriz(0.020f * HScale, 0.036f * HScale, 0.075f * HScale, 1.f);
-			const FLinearColor MidZenith(0.002f * NVis, 0.004f * NVis, 0.011f * NVis, 1.f);
+			const FLinearColor MidHoriz(0.008f * HScale, 0.015f * HScale, 0.033f * HScale, 1.f);
+			const FLinearColor MidZenith(0.0008f * NVis, 0.0016f * NVis, 0.0050f * NVis, 1.f);
 
 			StarMID->SetVectorParameterValue(TEXT("HorizonGlowColor"), FMath::Lerp(MidHoriz, TwiHoriz, TwilightFactor));
 			StarMID->SetVectorParameterValue(TEXT("ZenithGlowColor"),  FMath::Lerp(MidZenith, TwiZenith, TwilightFactor));

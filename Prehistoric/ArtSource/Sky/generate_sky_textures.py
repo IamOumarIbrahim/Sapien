@@ -3,7 +3,7 @@
 Generate high-definition Sky v4 procedural astronomical textures for UE5:
   1. T_Celestial_MoonAlbedo.png (2048x1024) — authentic irregular interconnected lunar maria (NO golf-ball blobs), Apennine rim highlands, crisp Tycho/Copernicus ejecta rays, 3-tier crater relief
   2. T_Celestial_MoonNormal.png (2048x1024) — sharp high-contrast Sobel normal map for crisp terminator relief
-  3. T_Celestial_Starfield.png  (4096x2048) — 3D-direction prehistoric night sky with warm bright Sagittarius Galactic Core + organically fragmented multi-scale Great Rift + 8,200 power-law spectral stars
+  3. (Stars and Milky Way come from NASA data: see prepare_starmap.py)
   4. T_Celestial_Sun.png        (512x512)   — solar granulation & limb darkening
   5. T_Celestial_Corona.png     (1024x1024) — crisp r^-3 asymmetric multi-streamer corona + thin pink chromosphere + diamond ring (pure black interior!)
   6. T_Celestial_MoonHalo.png   (512x512)   — smooth atmospheric lunar scatter halo
@@ -226,130 +226,6 @@ def generate_moon():
     Image.fromarray((np.clip(nrgb, 0.0, 1.0) * 255.0).astype(np.uint8)).save(os.path.join(OUT_DIR, "T_Celestial_MoonNormal.png"))
 
 
-def generate_starfield():
-    """4096x2048 3D-direction prehistoric night sky: warm bright Sagittarius Galactic Core + organically fragmented Great Rift + 8,200 spectral stars."""
-    W, H = 4096, 2048
-    lon = np.linspace(-np.pi, np.pi, W, endpoint=False, dtype=np.float32)
-    lat = np.linspace(np.pi * 0.5, -np.pi * 0.5, H, dtype=np.float32)
-    LON, LAT = np.meshgrid(lon, lat)
-    dx = np.cos(LAT) * np.cos(LON)
-    dy = np.cos(LAT) * np.sin(LON)
-    dz = np.sin(LAT)
-
-    gal_pole = np.array([0.24, -0.58, 0.78], dtype=np.float32)
-    gal_pole /= np.linalg.norm(gal_pole)
-    gal_center = np.array([0.62, 0.68, 0.39], dtype=np.float32)
-    gal_center = gal_center - np.dot(gal_center, gal_pole) * gal_pole
-    gal_center /= np.linalg.norm(gal_center)
-
-    # Multi-scale 3D turbulence to warp the Milky Way & fragment the Great Rift organically (ZERO parallel stripes!)
-    warp_a = fbm_3d_dir(dx * 3.8, dy * 3.8, dz * 3.8, octaves=4, seed=101) - 0.5
-    warp_b = fbm_3d_dir(dx * 9.5 + 2.1, dy * 9.5 - 3.4, dz * 9.5 + 1.2, octaves=4, seed=151) - 0.5
-    cloud_macro = fbm_3d_dir(dx * 5.0 + warp_a * 0.9, dy * 5.0 - warp_a * 0.7, dz * 5.0 + warp_b * 0.5, octaves=5, seed=203)
-    cloud_fine  = fbm_3d_dir(dx * 15.0 + warp_b * 1.1, dy * 15.0 + warp_a * 0.8, dz * 15.0 - warp_b * 0.9, octaves=4, seed=257)
-    dust_clumps = fbm_3d_dir(dx * 11.5 - 1.7, dy * 11.5 + 4.2, dz * 11.5 - 2.3, octaves=5, seed=311)
-
-    b_raw = np.arcsin(np.clip(dx * gal_pole[0] + dy * gal_pole[1] + dz * gal_pole[2], -1.0, 1.0))
-    b = b_raw + warp_a * 0.085 + warp_b * 0.032
-
-    core_dot = np.clip(dx * gal_center[0] + dy * gal_center[1] + dz * gal_center[2], 0.0, 1.0)
-    core = core_dot ** 3.8
-    anti_core = np.clip(-(dx * gal_center[0] + dy * gal_center[1] + dz * gal_center[2]), 0.0, 1.0) ** 2.0
-
-    # Rich bulging Sagittarius Core + organic star clouds
-    width = 0.13 + 0.15 * core
-    band = np.exp(-((b / width) ** 2)) * (0.30 + 1.15 * core + 0.10 * anti_core)
-
-    # Fragmented, asymmetric Great Rift + secondary dark nebulae (Pipe / Coal Sack pockets)
-    rift_center = b_raw + warp_a * 0.14 + warp_b * 0.055
-    rift_env = np.exp(-((rift_center / (0.048 + 0.035 * dust_clumps)) ** 2))
-    rift_mask = np.clip((dust_clumps * 0.65 + cloud_fine * 0.35 - 0.34) / 0.30, 0.0, 1.0)
-    rift_mask = rift_mask * rift_mask * (3.0 - 2.0 * rift_mask)
-    rift = 1.0 - 0.86 * rift_env * rift_mask * (0.35 + 0.65 * core_dot)
-
-    mw_lum = band * (0.30 + 1.35 * cloud_macro) * (0.62 + 0.65 * cloud_fine) * rift
-
-    # Distinct warm golden-amber Galactic Core transitioning to cool dusty silver-blue outer spiral arms
-    mw_r = mw_lum * (0.19 + 0.34 * core)
-    mw_g = mw_lum * (0.21 + 0.23 * core)
-    mw_b = mw_lum * (0.29 + 0.08 * core)
-
-    # Pure deep neutral-black space background
-    img = np.zeros((H, W, 3), dtype=np.float32)
-    img[:, :, 0] = 0.0022 + mw_r * 0.56
-    img[:, :, 1] = 0.0028 + mw_g * 0.56
-    img[:, :, 2] = 0.0046 + mw_b * 0.56
-
-    # 8,200 power-law spectral stars (aspect-corrected 3D angular PSF, zero stretching!)
-    rng = np.random.default_rng(2026)
-    num_stars = 8200
-    n_mw = int(num_stars * 0.38)
-    n_iso = num_stars - n_mw
-
-    u_iso = rng.uniform(-1.0, 1.0, n_iso)
-    phi_iso = rng.uniform(-np.pi, np.pi, n_iso)
-    sr_iso = np.sqrt(1.0 - u_iso * u_iso)
-    sx_iso, sy_iso, sz_iso = sr_iso * np.cos(phi_iso), sr_iso * np.sin(phi_iso), u_iso
-
-    gal_u = np.cross(gal_pole, gal_center)
-    az_mw = rng.uniform(-np.pi, np.pi, n_mw)
-    b_mw = rng.normal(0.0, 0.14, n_mw)
-    cb_mw = np.cos(b_mw)
-    sb_mw = np.sin(b_mw)
-    sx_mw = cb_mw * (np.cos(az_mw) * gal_center[0] + np.sin(az_mw) * gal_u[0]) + sb_mw * gal_pole[0]
-    sy_mw = cb_mw * (np.cos(az_mw) * gal_center[1] + np.sin(az_mw) * gal_u[1]) + sb_mw * gal_pole[1]
-    sz_mw = cb_mw * (np.cos(az_mw) * gal_center[2] + np.sin(az_mw) * gal_u[2]) + sb_mw * gal_pole[2]
-
-    sx = np.concatenate([sx_iso, sx_mw])
-    sy = np.concatenate([sy_iso, sy_mw])
-    sz = np.concatenate([sz_iso, sz_mw])
-
-    spec_palette = np.array([
-        [0.72, 0.84, 1.00],
-        [0.88, 0.93, 1.00],
-        [1.00, 0.99, 0.96],
-        [1.00, 0.93, 0.80],
-        [1.00, 0.80, 0.58],
-        [1.00, 0.68, 0.48],
-    ], dtype=np.float32)
-    spec_probs = [0.14, 0.24, 0.28, 0.18, 0.11, 0.05]
-    spec_idx = rng.choice(len(spec_palette), size=num_stars, p=spec_probs)
-
-    p = rng.uniform(0.0, 1.0, num_stars)
-    bright = np.where(p < 0.84, rng.uniform(0.14, 0.42, num_stars),
-             np.where(p < 0.965, rng.uniform(0.45, 0.88, num_stars),
-                      rng.uniform(0.95, 1.55, num_stars)))
-    ang_sigma = np.where(p < 0.84, 0.00120, np.where(p < 0.965, 0.00175, 0.00275))
-
-    for i in range(num_stars):
-        slat = math.asin(max(-0.9999, min(0.9999, float(sz[i]))))
-        slon = math.atan2(float(sy[i]), float(sx[i]))
-        cy = int((0.5 - slat / np.pi) * (H - 1))
-        cx = int(((slon + np.pi) / (2.0 * np.pi)) * W) % W
-        sig = float(ang_sigma[i])
-        rad_y = max(2, int(math.ceil(sig * 3.8 * H / np.pi)))
-        cos_lat = max(0.08, math.cos(slat))
-        rad_x = max(2, int(math.ceil(rad_y / cos_lat)))
-        y0 = max(0, cy - rad_y)
-        y1 = min(H, cy + rad_y + 1)
-        xs = (np.arange(cx - rad_x, cx + rad_x + 1) % W)
-        ys = np.arange(y0, y1)
-        if len(ys) == 0:
-            continue
-        YY, XX = np.meshgrid(ys, xs, indexing="ij")
-        dot = dx[YY, XX] * sx[i] + dy[YY, XX] * sy[i] + dz[YY, XX] * sz[i]
-        ang2 = 2.0 * np.maximum(0.0, 1.0 - dot)
-        psf = np.exp(-ang2 / (2.0 * sig * sig)) * float(bright[i])
-        col = spec_palette[spec_idx[i]]
-        img[YY, XX, 0] += psf * col[0]
-        img[YY, XX, 1] += psf * col[1]
-        img[YY, XX, 2] += psf * col[2]
-
-    dither = (rng.uniform(-0.5, 0.5, img.shape) + rng.uniform(-0.5, 0.5, img.shape)) / 255.0
-    img = np.clip(img + dither, 0.0, 1.0)
-    Image.fromarray((img * 255.0).astype(np.uint8)).save(os.path.join(OUT_DIR, "T_Celestial_Starfield.png"))
-
-
 def generate_sun():
     W = 512
     u = np.linspace(-1.0, 1.0, W, dtype=np.float32)
@@ -433,7 +309,6 @@ def generate_moon_halo():
 
 if __name__ == "__main__":
     generate_moon()
-    generate_starfield()
     generate_sun()
     generate_corona()
     generate_moon_halo()

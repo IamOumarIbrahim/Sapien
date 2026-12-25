@@ -249,3 +249,6 @@ Comparison sheet: `Prehistoric/ArtSource/BiomeElements/realistic_props_compariso
 | fire_start | https://freesound.org/s/260555/ | Basic Fire Whoosh 2 |
 | fire_start | https://freesound.org/s/111331/ | flameclic.wav |
 | fire_start | https://freesound.org/s/244926/ | fire-whoosh.wav |
+
+## Night sky
+- NASA SVS "Deep Star Maps 2020" (public domain, credit NASA/Goddard Space Flight Center Scientific Visualization Studio, Gaia DR2): https://svs.gsfc.nasa.gov/4851 (processed by `Sky/prepare_starmap.py`).

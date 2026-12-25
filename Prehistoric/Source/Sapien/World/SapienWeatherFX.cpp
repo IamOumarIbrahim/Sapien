@@ -26,7 +26,7 @@ namespace
 {
 	const FVector VolcanoTop(-46800.f, 11200.f, 0.f);
 
-	void SetFall(UProceduralMeshComponent* C, const FVector& Velocity, float Width, float Length, const FLinearColor& Color, float Opacity, float Flutter)
+	void SetFall(UProceduralMeshComponent* C, const FVector& Velocity, float Width, float Streak, const FLinearColor& Color, float Opacity, float Flutter)
 	{
 		if (UMaterialInstanceDynamic* M = C ? Cast<UMaterialInstanceDynamic>(C->GetMaterial(0)) : nullptr)
 		{
@@ -34,7 +34,7 @@ namespace
 			M->SetScalarParameterValue(TEXT("VY"), Velocity.Y);
 			M->SetScalarParameterValue(TEXT("VZ"), Velocity.Z);
 			M->SetScalarParameterValue(TEXT("W"), Width);
-			M->SetScalarParameterValue(TEXT("L"), Length);
+			M->SetScalarParameterValue(TEXT("L"), Streak);
 			M->SetScalarParameterValue(TEXT("Flutter"), Flutter);
 			M->SetScalarParameterValue(TEXT("Opacity"), Opacity);
 			M->SetVectorParameterValue(TEXT("Color"), Color);
