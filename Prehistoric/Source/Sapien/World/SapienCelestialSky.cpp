@@ -5,6 +5,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Components/PostProcessComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
@@ -114,6 +117,14 @@ ASapienCelestialSky::ASapienCelestialSky()
 	ExposurePPComp->Settings.BloomIntensity = 0.35f;
 	ExposurePPComp->Settings.bOverride_MotionBlurAmount = true;
 	ExposurePPComp->Settings.MotionBlurAmount = 0.0f;
+
+	// Soft, natural shadows: eyes adapt locally, leaves and crevices get some sky light, blacks are not crushed.
+	FPostProcessSettings& PP = ExposurePPComp->Settings;
+	PP.bOverride_LocalExposureShadowContrastScale = true;    PP.LocalExposureShadowContrastScale = 0.62f;
+	PP.bOverride_LocalExposureHighlightContrastScale = true; PP.LocalExposureHighlightContrastScale = 0.85f;
+	PP.bOverride_LocalExposureDetailStrength = true;         PP.LocalExposureDetailStrength = 1.1f;
+	PP.bOverride_LumenSkylightLeaking = true;                PP.LumenSkylightLeaking = 0.12f;
+	PP.bOverride_FilmToe = true;                             PP.FilmToe = 0.40f;
 }
 
 void ASapienCelestialSky::BeginPlay()
@@ -140,6 +151,8 @@ void ASapienCelestialSky::BeginPlay()
 				DLC->bEnableLightShaftOcclusion = true;
 				DLC->bEnableLightShaftBloom = true;
 				DLC->BloomScale = 0.22f;
+				DLC->LightSourceAngle = 1.2f;       // a little wider than the real sun, for soft shadow edges
+				DLC->ContactShadowLength = 0.015f;  // short screen-space shadows seat grass and stones
 			}
 		}
 	}
@@ -156,6 +169,22 @@ void ASapienCelestialSky::BeginPlay()
 				SLC->SetLowerHemisphereColor(FLinearColor(0.05f, 0.07f, 0.12f, 1.f));
 			}
 		}
+	}
+	// Aerial perspective: distant land fades towards the sky colour.
+	if (TActorIterator<ASkyAtmosphere> It{ GetWorld() })
+	{
+		if (USkyAtmosphereComponent* Air = It->GetComponent())
+		{
+			Air->SetAerialPespectiveViewDistanceScale(3.0f);
+		}
+	}
+	if (TActorIterator<AExponentialHeightFog> It{ GetWorld() })
+	{
+		UExponentialHeightFogComponent* Fog = It->GetComponent();
+		Fog->SetFogDensity(0.012f);
+		Fog->SetFogHeightFalloff(0.12f);
+		Fog->SetStartDistance(3000.f);
+		Fog->SetFogMaxOpacity(0.75f);
 	}
 
 	UpdateCelestialBodies(0.f);
@@ -378,7 +407,14 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		MoonLightComp->SetWorldRotation((-ShadowMoonDir).Rotation());
 		MoonLightComp->SetLightColor(bLunarEclipse ? FLinearColor(0.85f, 0.24f, 0.09f) : FLinearColor(0.55f, 0.65f, 1.0f));
 		MoonLightComp->SetIntensity(bSolarEclipse ? 0.f : MoonLux);
-		MoonLightComp->SetVisibility(!bSolarEclipse && MoonLux > 0.01f); // by day the moon costs nothing
+		// Starlight and airglow: with the moon down the land still needs a faint cool light from above.
+		const float StarLux = 0.16f * NightFactor * NightFactor * WeatherDim;
+		if (!bSolarEclipse && MoonLux < StarLux)
+		{
+			MoonLightComp->SetWorldRotation(FRotator(-55.f, 30.f, 0.f));
+			MoonLightComp->SetIntensity(StarLux);
+		}
+		MoonLightComp->SetVisibility(!bSolarEclipse && FMath::Max(MoonLux, StarLux) > 0.01f); // by day the moon costs nothing
 	}
 
 	// 6. CONTINUOUS DOUBLE-PRECISION SIDEREAL STAR ROTATION (15.041 deg/hr around 36 deg celestial pole, zero midnight jump!)
@@ -456,13 +492,16 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		}
 		else
 		{
-			const float NightBias = bLunarEclipse ? 1.40f : 1.55f;
-			const float DayBias = FMath::Lerp(0.0f, 0.85f, GoldenFactor);
+			const float NightBias = bLunarEclipse ? 1.5f : 1.7f; // dark-adapted eyes: night stays playable
+			const float DayBias = FMath::Lerp(0.15f, 0.9f, GoldenFactor);
 			TargetBias = FMath::Lerp(NightBias, DayBias, DayFactor);
 		}
 		ExposurePPComp->Settings.AutoExposureMinBrightness = 1.0f;
 		ExposurePPComp->Settings.AutoExposureMaxBrightness = 1.0f;
 		ExposurePPComp->Settings.AutoExposureBias = TargetBias;
+		// Night vision is nearly colourless.
+		ExposurePPComp->Settings.bOverride_ColorSaturation = true;
+		ExposurePPComp->Settings.ColorSaturation = FVector4(1.f, 1.f, 1.f, FMath::Lerp(0.55f, 1.f, DayFactor));
 		ExposurePPComp->Settings.BloomIntensity = bSolarEclipse ? 0.22f : 0.38f;
 	}
 }

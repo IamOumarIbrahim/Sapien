@@ -22,7 +22,7 @@ namespace
 	namespace T = SapienTerrain;
 
 	// Every sound the game uses. ArtSource/Audio/sounds.py lists the same names.
-	const TCHAR* Names[] = {
+	const TCHAR* CueNames[] = {
 		TEXT("bed_forest_day"), TEXT("bed_dawn"), TEXT("bed_night"), TEXT("bed_meadow"), TEXT("bed_wind_soft"), TEXT("bed_wind_high"),
 		TEXT("bed_wind_trees"), TEXT("bed_coast"), TEXT("bed_rain"), TEXT("bed_rain_heavy"), TEXT("bed_cicadas"), TEXT("bed_underwater"),
 		TEXT("river"), TEXT("waterfall"), TEXT("lake"), TEXT("surf"), TEXT("fire"), TEXT("thunder"), TEXT("quake"), TEXT("eruption"),
@@ -85,7 +85,7 @@ namespace
 void USapienAudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	for (const TCHAR* Name : Names)
+	for (const TCHAR* Name : CueNames)
 	{
 		TArray<USoundWave*>& Variants = Bank.Add(FName(Name));
 		for (int32 i = 0; i < 16; ++i)
