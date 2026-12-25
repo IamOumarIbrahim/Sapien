@@ -477,7 +477,8 @@ void ASapienWeatherFX::UpdateGlare(APlayerController* PC, const ASapienCelestial
 	if (!GlareMID) return;
 	int32 Width = 0, Height = 0;
 	PC->GetViewportSize(Width, Height);
-	const float Amount = FSapienDisplaySettings::Get().Glare;
+	const FSapienDisplaySettings& Display = FSapienDisplaySettings::Get();
+	const float Amount = Display.Glare;
 	const FVector Look = PC->PlayerCameraManager->GetCameraRotation().Vector();
 
 	GlareMID->SetVectorParameterValue(TEXT("S0"), FLinearColor(0.f, 0.f, 0.f, 0.f));
@@ -504,12 +505,12 @@ void ASapienWeatherFX::UpdateGlare(APlayerController* PC, const ASapienCelestial
 		{
 			const float High = FMath::SmoothStep(0.05f, 0.4f, static_cast<float>(Sun.Z));
 			const FLinearColor Warm = FMath::Lerp(FLinearColor(1.f, 0.55f, 0.22f), FLinearColor(1.f, 0.93f, 0.80f), High);
-			Put(Eye + Sun * 340000.f, FMath::SmoothStep(-0.03f, 0.08f, static_cast<float>(Sun.Z)) * Clear * 0.9f, Warm, 1.f);
+			Put(Eye + Sun * 340000.f, FMath::SmoothStep(-0.03f, 0.08f, static_cast<float>(Sun.Z)) * Clear * 0.9f * Display.SunGlare, Warm, 1.f);
 		}
 		else if (Moon.Z > 0.f)
 		{
 			const float Lit = 0.5f * (1.f - FMath::Cos(Clock.GetMoonPhaseFraction() * 2.f * PI));
-			Put(Eye + Moon * 300000.f, Lit * Clear * 0.22f * (1.f - Day), FLinearColor(0.62f, 0.74f, 1.f), 0.6f);
+			Put(Eye + Moon * 300000.f, Lit * Clear * 0.22f * (1.f - Day) * Display.MoonGlare, FLinearColor(0.62f, 0.74f, 1.f), 0.6f);
 		}
 	}
 	Slot = FMath::Max(Slot, 1); // ghosts belong to the sky source only

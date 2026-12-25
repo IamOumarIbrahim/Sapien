@@ -1,6 +1,7 @@
 #include "World/SWorldDebugPanel.h"
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienBiomeWorld.h"
+#include "UI/SapienDisplaySettings.h"
 #include "SapienCharacter.h"
 #include "EngineUtils.h"
 #include "Entities/SapienEntityActor.h"
@@ -16,7 +17,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -116,6 +119,55 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 	{
 		AddViewButton(Distances[Level], [Level](ASapienBiomeWorld& W) { W.SetRenderDistance(Level); }, [Level]() { return ASapienBiomeWorld::GetRenderDistance() == Level; });
 	}
+
+	// Sun and moon glare sliders with save to GameUserSettings.ini.
+	TSharedRef<SHorizontalBox> GlareRow = SNew(SHorizontalBox);
+	auto AddGlareSlider = [&GlareRow](const TCHAR* Label, float* Field)
+	{
+		GlareRow->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(4, 2)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([Label, Field]() { return FText::FromString(FString::Printf(TEXT("%s: %.2f"), Label, *Field)); })
+		];
+		GlareRow->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(2, 2)
+		[
+			SNew(SBox).WidthOverride(120.f)
+			[
+				SNew(SSlider)
+				.IsFocusable(false)
+				.MinValue(0.f)
+				.MaxValue(3.f)
+				.Value_Lambda([Field]() { return *Field; })
+				.OnValueChanged_Lambda([Field](float V) { *Field = V; })
+			]
+		];
+	};
+	FSapienDisplaySettings& Display = FSapienDisplaySettings::Get();
+	AddGlareSlider(TEXT("Sun Glare"), &Display.SunGlare);
+	AddGlareSlider(TEXT("Moon Glare"), &Display.MoonGlare);
+	GlareRow->AddSlot().AutoWidth().Padding(4, 2)
+	[
+		SNew(SButton).IsFocusable(false)
+		.Text(FText::FromString(TEXT("Save Glare")))
+		.OnClicked_Lambda([]()
+		{
+			FSapienDisplaySettings::Get().Save();
+			return FReply::Handled();
+		})
+	];
+	GlareRow->AddSlot().AutoWidth().Padding(2, 2)
+	[
+		SNew(SButton).IsFocusable(false)
+		.Text(FText::FromString(TEXT("Reset Glare")))
+		.OnClicked_Lambda([]()
+		{
+			FSapienDisplaySettings& S = FSapienDisplaySettings::Get();
+			S.SunGlare = 1.f;
+			S.MoonGlare = 1.f;
+			S.Save();
+			return FReply::Handled();
+		})
+	];
 
 	TSharedRef<SHorizontalBox> FoodRow = SNew(SHorizontalBox);
 	FoodRow->AddSlot().AutoWidth().Padding(2)
@@ -452,6 +504,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			+ SVerticalBox::Slot().AutoHeight()[ FlyRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ WeatherRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ FadeRow ]
+			+ SVerticalBox::Slot().AutoHeight()[ GlareRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ MoonRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ TimeRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ DifficultyRow ]

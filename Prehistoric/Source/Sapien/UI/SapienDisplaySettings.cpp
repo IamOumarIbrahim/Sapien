@@ -14,6 +14,8 @@ FSapienDisplaySettings& FSapienDisplaySettings::Get()
 		if (GConfig)
 		{
 			GConfig->GetFloat(DisplaySection, TEXT("Glare"), S.Glare, GGameUserSettingsIni);
+			GConfig->GetFloat(DisplaySection, TEXT("SunGlare"), S.SunGlare, GGameUserSettingsIni);
+			GConfig->GetFloat(DisplaySection, TEXT("MoonGlare"), S.MoonGlare, GGameUserSettingsIni);
 			GConfig->GetFloat(DisplaySection, TEXT("Bloom"), S.Bloom, GGameUserSettingsIni);
 			GConfig->GetFloat(DisplaySection, TEXT("Brightness"), S.Brightness, GGameUserSettingsIni);
 			GConfig->GetFloat(DisplaySection, TEXT("MotionBlur"), S.MotionBlur, GGameUserSettingsIni);
@@ -33,6 +35,8 @@ FSapienDisplaySettings& FSapienDisplaySettings::Get()
 void FSapienDisplaySettings::Save() const
 {
 	GConfig->SetFloat(DisplaySection, TEXT("Glare"), Glare, GGameUserSettingsIni);
+	GConfig->SetFloat(DisplaySection, TEXT("SunGlare"), SunGlare, GGameUserSettingsIni);
+	GConfig->SetFloat(DisplaySection, TEXT("MoonGlare"), MoonGlare, GGameUserSettingsIni);
 	GConfig->SetFloat(DisplaySection, TEXT("Bloom"), Bloom, GGameUserSettingsIni);
 	GConfig->SetFloat(DisplaySection, TEXT("Brightness"), Brightness, GGameUserSettingsIni);
 	GConfig->SetFloat(DisplaySection, TEXT("MotionBlur"), MotionBlur, GGameUserSettingsIni);
