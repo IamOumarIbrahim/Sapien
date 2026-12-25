@@ -313,7 +313,9 @@ void ASapienEntityActor::Enter(ESapienCreatureState NewState, float Seconds)
 		{
 			ClipIndex = -1;
 			// Rigged animals lie down by playing the roll once, then breathe in the sleep loop.
-			Play(Species->Rig ? ClipDeath : ClipSleep, !Species->Rig, 0.6f);
+			// Crocodiles and geese do not roll over: they settle on their bellies.
+			const bool bRolls = Species->Rig && Type != ESapienEntityType::Crocodile && Type != ESapienEntityType::Goose;
+			Play(bRolls ? ClipDeath : ClipSleep, !bRolls, 0.6f);
 		}
 		break;
 	case ESapienCreatureState::Dead:   ClipIndex = -1; Play(ClipDeath, false); break;

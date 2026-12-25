@@ -26,6 +26,8 @@ insect.set_editor_property('used_with_instanced_static_meshes', True); mel.recom
 
 for f in sorted(os.listdir(os.path.join(HERE, 'FBX'))):
     key = f[3:-4]; dest = f'/Game/Animals/Rigged/{key}'
+    # CREATURES=Deer,Wolf imports only those. Delete their Content folders first, or animations are skipped.
+    if os.environ.get('CREATURES') and key not in os.environ['CREATURES'].split(','): continue
     if eal.does_directory_exist(dest): eal.delete_directory(dest)
     ui = unreal.FbxImportUI()
     ui.set_editor_property('import_mesh', True); ui.set_editor_property('import_as_skeletal', True)
@@ -54,9 +56,10 @@ for f in sorted(os.listdir(os.path.join(HERE, 'FBX'))):
     unreal.log(f'CREATURE {key} extent {b.box_extent} origin {b.origin}')
     for a in eal.list_assets(dest):
         o = unreal.load_asset(a)
+        eal.save_loaded_asset(o, only_if_is_dirty=False)
         if isinstance(o, unreal.AnimSequence): unreal.log(f'CREATURE anim {o.get_name()} {o.get_play_length():.2f}')
 
-for p in ['/Game/Animals/Raw/Anaconda/source/Anaconda_1_0', '/Game/Animals/Raw/Crab/source/Crab_1_0', '/Game/Animals/Raw/BullTrout/source/BullTrout',
+for p in ['/Game/Animals/Raw/Anaconda/source/Anaconda_1_0', '/Game/Animals/Raw/Crab/source/Crab_1_0', '/Game/Animals/Raw/BullTrout/source/BullTrout1',
           '/Game/Animals/Raw/Megalodon/source/meg_recreateion', '/Game/Animals/Raw/Manta/source/MANTA2']:
     m = unreal.load_asset(p); b = m.get_bounds()
     unreal.log(f'CREATURE raw {m.get_name()} extent {b.box_extent} origin {b.origin} mats ' +

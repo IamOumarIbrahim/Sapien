@@ -232,7 +232,10 @@ def build(key):
         groups['pelvis'].add([i for i, x in zip(ids, xs) if x <= cut], 1.0, 'REPLACE')
     o.parent = a; mod = o.modifiers.new('Armature', 'ARMATURE'); mod.object = a
     o.name = f'SK_{key}'
-    animate(key, cfg, a, B, {n: [p*s for p in J[n]] for n in legs}, [p*s for p in spine], s, half_w*s, H*s, float(-np.percentile(co[co[:,2] > H*.35, 1], 2))*s)
+    # resting height comes from the trunk alone: antlers, horns and legs would hold the body off the ground
+    trunk = (co[:,0] > spine[0][0]) & (co[:,0] < spine[2][0]) & (co[:,2] < 1.15*max(p[1] for p in cfg['spine'][:4]))
+    belly = co[trunk & (np.abs(co[:,1]) < .08*H), 2]
+    animate(key, cfg, a, B, {n: [p*s for p in J[n]] for n in legs}, [p*s for p in spine], s, half_w*s, H*s, float(-np.percentile(co[trunk & (co[:,2] > H*.35), 1], 2))*s, float(np.percentile(belly, 2))*s)
     meta = META[key]
     bpy.ops.object.select_all(action='DESELECT'); a.select_set(True); o.select_set(True)
     bpy.ops.export_scene.fbx(filepath=f'{OUT}/SK_{key}.fbx', use_selection=True, object_types={'ARMATURE','MESH'},
@@ -259,7 +262,7 @@ def ik2(hip, knee, ankle, target):
     # rotation about +Y turns x towards -z, so the pitch is the negated planar angle
     return -wrap(r1), -wrap(r2)
 
-def animate(key, cfg, a, B, J, spine, s, half_w, H, flank):
+def animate(key, cfg, a, B, J, spine, s, half_w, H, flank, belly):
     bones = a.pose.bones; rest = {b.name: a.data.bones[b.name].matrix_local.to_3x3() for b in bones}
     for b in bones: b.rotation_mode = 'QUATERNION'
     X, Y, Z = Vector((1,0,0)), Vector((0,1,0)), Vector((0,0,1))
@@ -420,6 +423,13 @@ def animate(key, cfg, a, B, J, spine, s, half_w, H, flank):
             sgn = -1 if n[0] == 'F' else 1
             add(rot, f'{n}_upper', Y, sgn*.45); add(rot, f'{n}_lower', Y, -sgn*.8); add(rot, f'{n}_foot', Y, sgn*.3)
             add(rot, f'{n}_upper', X, -.12 if n[1] == 'L' else .24)
+        if sprawl or biped:
+            # crocodiles and geese rest upright on their bellies
+            if biped:
+                # sit down on the breast with the neck folded back over the body
+                add(rot, 'neck', Y, -1.0); add(rot, 'head', Y, 1.3); add(rot, 'neck', Z, .3)
+                return rot, Vector((0, 0, -max(spine[1][2] - flank*1.1, 0.0)))
+            return rot, Vector((0, 0, -belly*.9))
         return rot, lying(rot, 1.0)
 
     # ---- clips. Ground speed = distance a planted foot travels / time it is planted (cm/s)
