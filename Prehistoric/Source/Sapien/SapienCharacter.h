@@ -166,6 +166,12 @@ public:
 	void PerformAttack();
 	void PerformHeavyAttack();
 	void InteractPressed();
+	/** G: fire from two sticks and a flint, otherwise a flint spear from one of each. */
+	void CraftByHand();
+	bool IsHolding(const TCHAR* Item) const;
+	/** Shows the spear in hand while it is the selected item. */
+	void UpdateHeldItem();
+	UPROPERTY() TObjectPtr<class UStaticMeshComponent> HeldMesh;
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void OnJumped_Implementation() override;

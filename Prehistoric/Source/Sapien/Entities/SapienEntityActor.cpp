@@ -253,6 +253,11 @@ bool ASapienEntityActor::InitFromDef(const FSapienEntityDef& Def)
 	return true;
 }
 
+bool ASapienEntityActor::IsDangerous() const
+{
+	return Species && (Species->Temper == ETemper::Hunter || Species->Temper == ETemper::Defensive);
+}
+
 void ASapienEntityActor::Play(int32 Clip, bool bLoop, float Rate)
 {
 	if (!Clips.IsValidIndex(Clip) || !Clips[Clip])

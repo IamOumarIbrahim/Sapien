@@ -27,4 +27,7 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pickup")
 	FString ItemName = TEXT("Stick");
+
+	/** Changes what lies here; things without a model yet are plain spheres. */
+	void SetItem(const FString& Name);
 };

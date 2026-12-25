@@ -31,6 +31,8 @@ public:
 	bool IsAlive() const { return State != ESapienCreatureState::Dead; }
 	ESapienEntityType GetType() const { return Type; }
 	ESapienCreatureState GetState() const { return State; }
+	/** Hunts or lashes out at people. */
+	bool IsDangerous() const;
 	bool IsSwarmOut() const { return IsActiveNow(); }
 
 	/** Meals left on the carcass. */

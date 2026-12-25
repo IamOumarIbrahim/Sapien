@@ -65,6 +65,9 @@ protected:
 	TSharedPtr<class SSapienMenu> Menu;
 
 	void ShowHud();
+	/** HUD plus the guided first minutes that follow the opening. */
+	void StartTutorial();
+	TWeakObjectPtr<class ASapienTutorial> Tutorial;
 	void ShowMenu(bool bPauseMenu);
 	void HideMenu();
 	void OpenPauseMenu();

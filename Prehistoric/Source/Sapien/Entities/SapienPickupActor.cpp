@@ -42,3 +42,30 @@ void ASapienPickupActor::BeginPlay()
 		SetActorLocation(At);
 	}
 }
+
+void ASapienPickupActor::SetItem(const FString& Name)
+{
+	ItemName = Name;
+	LabelText->SetText(FText::FromString(Name + TEXT(" [E]")));
+	if (Name == TEXT("Stick"))
+	{
+		return;
+	}
+	SphereMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+	const bool bFlint = Name == TEXT("Flint");
+	const FVector Size = bFlint ? FVector(0.16f, 0.12f, 0.07f) : FVector(0.22f);
+	SphereMesh->SetWorldScale3D(Size);
+	// The sphere is 100 cm across and centred: rest it on the ground.
+	AddActorWorldOffset(FVector(0.f, 0.f, 50.f * Size.Z * 0.85f));
+	if (bFlint)
+	{
+		SphereMesh->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Environment/Crafted/Materials/MI_Flint_SM_Prop_CraftingTable.MI_Flint_SM_Prop_CraftingTable")));
+	}
+	else if (UMaterialInstanceDynamic* Colour = SphereMesh->CreateDynamicMaterialInstance(0))
+	{
+		Colour->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.01f, 0.02f));
+	}
+	// Labels must not be squashed with the mesh.
+	LabelText->SetUsingAbsoluteScale(true);
+	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 25.f / Size.Z));
+}

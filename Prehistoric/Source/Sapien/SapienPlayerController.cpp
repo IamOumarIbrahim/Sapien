@@ -26,6 +26,7 @@
 #include "EngineUtils.h"
 #include "World/SapienBiomeWorld.h"
 #include "Cinematics/SapienIntroCutscene.h"
+#include "Tutorial/SapienTutorial.h"
 
 ASapienPlayerController::ASapienPlayerController()
 {
@@ -51,7 +52,13 @@ void ASapienPlayerController::BeginPlay()
 			SetShowMouseCursor(false);
 			SetInputMode(FInputModeGameOnly());
 			Intro = GetWorld()->SpawnActor<ASapienIntroCutscene>();
-			Intro->OnFinished.BindUObject(this, &ASapienPlayerController::ShowHud);
+			Intro->OnFinished.BindUObject(this, &ASapienPlayerController::StartTutorial);
+		}
+		else if (GetWorld()->URL.HasOption(TEXT("SapienTutorial")) || FParse::Param(Cmd, TEXT("SapienTutorial")) || FParse::Param(Cmd, TEXT("SapienTutorialTest")))
+		{
+			StartTutorial();
+			SetShowMouseCursor(false);
+			SetInputMode(FInputModeGameOnly());
 		}
 		else if (bSkipTitle)
 		{
@@ -191,6 +198,12 @@ void ASapienPlayerController::ShowHud()
 	}
 }
 
+void ASapienPlayerController::StartTutorial()
+{
+	ShowHud();
+	Tutorial = GetWorld()->SpawnActor<ASapienTutorial>();
+}
+
 void ASapienPlayerController::ShowMenu(bool bPauseMenu)
 {
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
@@ -252,7 +265,7 @@ void ASapienPlayerController::ResumeGame()
 
 void ASapienPlayerController::RestartLevel()
 {
-	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, TEXT("SapienPlay"));
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, Tutorial.IsValid() ? TEXT("SapienPlay?SapienTutorial") : TEXT("SapienPlay"));
 }
 
 void ASapienPlayerController::NewGame()

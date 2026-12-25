@@ -52,6 +52,13 @@ ASapienCharacter::ASapienCharacter()
 	GetCharacterMovement()->BrakingDecelerationFalling = 1500.0f;
 	GetCharacterMovement()->AirControl = 0.5f;
 	InventoryItems.Init(TEXT(""), MaxInventorySlots);
+
+	HeldMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Held Item"));
+	HeldMesh->SetupAttachment(FirstPersonCameraComponent);
+	HeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeldMesh->SetOnlyOwnerSee(true);
+	HeldMesh->SetCastShadow(false);
+	HeldMesh->SetVisibility(false);
 }
 
 void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -77,6 +84,7 @@ void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ASapienCharacter::PerformAttack);
 	PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ASapienCharacter::PerformHeavyAttack);
 	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASapienCharacter::InteractPressed);
+	PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &ASapienCharacter::CraftByHand);
 	PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &ASapienCharacter::ToggleInventory);
 	PlayerInputComponent->BindKey(EKeys::LeftAlt, IE_Pressed, this, &ASapienCharacter::StartAlt);
 	PlayerInputComponent->BindKey(EKeys::LeftAlt, IE_Released, this, &ASapienCharacter::StopAlt);
@@ -241,6 +249,7 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
+	UpdateHeldItem();
 	TickWater(DeltaSeconds);
 
 	float Mult = 1.f;
@@ -687,4 +696,65 @@ void ASapienCharacter::PerformHeavyAttack()
 			}
 		}
 	}
+}
+
+bool ASapienCharacter::IsHolding(const TCHAR* Item) const
+{
+	// The hotbar is the last five slots; a crafted weapon lands there.
+	return InventoryItems.IsValidIndex(20 + ActiveHotbarSlot) && InventoryItems[20 + ActiveHotbarSlot] == Item;
+}
+
+void ASapienCharacter::UpdateHeldItem()
+{
+	const bool bSpear = IsHolding(TEXT("Flint Spear"));
+	if (bSpear && !HeldMesh->GetStaticMesh())
+	{
+		if (UStaticMesh* Spear = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_FlintSpear.SM_Weapon_FlintSpear")))
+		{
+			HeldMesh->SetStaticMesh(Spear);
+			// Lay the shaft's long axis along the view, held low on the right.
+			const FVector Extent = Spear->GetBounds().BoxExtent;
+			const FRotator Along = Extent.Z >= FMath::Max(Extent.X, Extent.Y) ? FRotator(-86.f, -3.f, 0.f)
+				: Extent.Y > Extent.X ? FRotator(4.f, -93.f, 0.f) : FRotator(8.f, -6.f, 0.f);
+			HeldMesh->SetRelativeRotation(Along);
+			HeldMesh->SetRelativeLocation(FVector(48.f, 20.f, -20.f) - Along.RotateVector(Spear->GetBounds().Origin));
+		}
+	}
+	HeldMesh->SetVisibility(bSpear);
+}
+
+void ASapienCharacter::CraftByHand()
+{
+	auto Find = [this](const TCHAR* Item) { return InventoryItems.IndexOfByKey(FString(Item)); };
+	auto CountOf = [this](const TCHAR* Item) { int32 N = 0; for (const FString& Held : InventoryItems) N += Held == Item; return N; };
+	if (Find(TEXT("Flint")) == INDEX_NONE || CountOf(TEXT("Stick")) < 1)
+	{
+		return;
+	}
+	bool bFireNear = false;
+	for (TActorIterator<ASapienCampfireActor> It(GetWorld()); It; ++It)
+	{
+		bFireNear |= FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 800.f;
+	}
+	if (!bFireNear && CountOf(TEXT("Stick")) >= 2)
+	{
+		// The flint is kept: it only strikes the spark.
+		InventoryItems[Find(TEXT("Stick"))].Empty();
+		InventoryItems[Find(TEXT("Stick"))].Empty();
+		const FVector At = GetActorLocation() + GetActorForwardVector() * 180.f;
+		GetWorld()->SpawnActor<ASapienCampfireActor>(FVector(At.X, At.Y, At.Z), FRotator::ZeroRotator);
+		USapienAudioSubsystem::Cue(this, TEXT("fire_start"), 0.9f);
+	}
+	else
+	{
+		InventoryItems[Find(TEXT("Stick"))].Empty();
+		InventoryItems[Find(TEXT("Flint"))].Empty();
+		int32 Slot = InventoryItems.IsValidIndex(20 + ActiveHotbarSlot) && InventoryItems[20 + ActiveHotbarSlot].IsEmpty()
+			? 20 + ActiveHotbarSlot : Find(TEXT(""));
+		InventoryItems[Slot] = TEXT("Flint Spear");
+		USapienAudioSubsystem::Cue(this, TEXT("craft"), 0.8f);
+	}
+	int32 Used = 0;
+	for (const FString& Item : InventoryItems) Used += !Item.IsEmpty();
+	InventorySlotsUsed = Used;
 }
