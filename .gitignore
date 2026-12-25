@@ -29,3 +29,7 @@ Thumbs.db
 *~
 *.swp
 *.swo
+
+# Regenerable by process_audio.py
+Prehistoric/ArtSource/Audio/wav/
+__pycache__/

@@ -4,6 +4,7 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Input/SButton.h"
+#include "Audio/SapienAudioSubsystem.h"
 #include "Input/DragAndDrop.h"
 #include "Styling/CoreStyle.h"
 #include "Entities/SapienCampfireActor.h"
@@ -419,6 +420,7 @@ void SSapienHud::Construct(const FArguments& InArgs, ASapienCharacter* InCharact
 								int32 Used = 0;
 								for (const FString& Item : C->InventoryItems) { if (!Item.IsEmpty()) ++Used; }
 								C->InventorySlotsUsed = Used;
+								USapienAudioSubsystem::Cue(C, TEXT("craft"), 0.8f);
 							}
 							return FReply::Handled();
 						})
@@ -434,6 +436,8 @@ void SSapienHud::Construct(const FArguments& InArgs, ASapienCharacter* InCharact
 							{
 								C->CraftingInputItem.Empty();
 								C->CraftingInputItem2.Empty();
+								USapienAudioSubsystem::Cue(C, TEXT("craft"), 0.8f);
+								USapienAudioSubsystem::Cue(C, TEXT("fire_start"), 0.9f);
 								if (UWorld* World = C->GetWorld())
 								{
 									const FVector SpawnLoc = C->GetActorLocation() + C->GetActorForwardVector() * 180.f;

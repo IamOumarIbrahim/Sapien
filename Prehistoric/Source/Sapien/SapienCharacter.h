@@ -133,6 +133,12 @@ public:
 	float BodyTemp = 37.0f;
 
 	float StaminaRegenDelayRemaining = 0.f;
+	bool bHeadUnderwater = false;
+	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> UnderwaterMID;
+	void TickWater(float DeltaSeconds);
+	void TickBody(float DeltaSeconds);
+	void Die();
+	bool TryEatOrDrink();
 	float OxygenRegenDelayRemaining = 0.f;
 
 	UFUNCTION(BlueprintCallable, Category = "Survival")

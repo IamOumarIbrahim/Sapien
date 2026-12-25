@@ -40,7 +40,7 @@ void ASapienPlayerController::BeginPlay()
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
 			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
-			|| FParse::Param(Cmd, TEXT("SapienBenchmark"));
+			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit"));
 		if (bSkipTitle)
 		{
 			ShowHud();

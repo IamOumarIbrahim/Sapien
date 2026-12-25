@@ -23,7 +23,7 @@ public class Sapien : ModuleRules
 			"ProceduralMeshComponent"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore", "RHI" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore", "RHI", "AudioMixer" });
 
 		PublicIncludePaths.AddRange(new string[] {
 			"Sapien",

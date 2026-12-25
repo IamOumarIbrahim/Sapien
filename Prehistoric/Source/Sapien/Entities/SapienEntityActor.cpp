@@ -652,6 +652,7 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 		if (StateTime <= 0.f && PlayerDist > 8000.f)
 		{
 			Health = MaxHealth;
+			Meat = 3;
 			HitBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
 			Place(FVector2D(Home), FMath::FRandRange(0.f, 360.f), 0.f);
 			Enter(ESapienCreatureState::Idle, 4.f);

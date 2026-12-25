@@ -17,6 +17,7 @@
 #include "InputActionValue.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Sapien.h"
+#include "Audio/SapienAudioSubsystem.h"
 
 ASapienCharacter::ASapienCharacter()
 {
@@ -148,7 +149,7 @@ void ASapienCharacter::DoMove(float Right, float Forward)
 
 void ASapienCharacter::DoJumpStart()
 {
-	if (bFlyMode)
+	if (bFlyMode || GetCharacterMovement()->IsSwimming())
 	{
 		bFlyUpHeld = true;
 		return;
@@ -163,7 +164,7 @@ void ASapienCharacter::DoJumpStart()
 
 void ASapienCharacter::DoJumpEnd()
 {
-	if (bFlyMode)
+	if (bFlyMode || bFlyUpHeld)
 	{
 		bFlyUpHeld = false;
 		return;
@@ -174,7 +175,7 @@ void ASapienCharacter::DoJumpEnd()
 
 void ASapienCharacter::StartCrouch()
 {
-	if (bFlyMode)
+	if (bFlyMode || GetCharacterMovement()->IsSwimming())
 	{
 		bFlyDownHeld = true;
 		return;
@@ -184,7 +185,7 @@ void ASapienCharacter::StartCrouch()
 
 void ASapienCharacter::StopCrouch()
 {
-	if (bFlyMode)
+	if (bFlyMode || bFlyDownHeld)
 	{
 		bFlyDownHeld = false;
 		return;
@@ -239,6 +240,8 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+
+	TickWater(DeltaSeconds);
 
 	float Mult = 1.f;
 	const USapienClockSubsystem* ClockSub = nullptr;
@@ -337,34 +340,6 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		{
 			SanityBar = FMath::Clamp(SanityBar - (10.f / 300.f) * Mult * DeltaSeconds, 0.f, 100.f);
 		}
-		float TempShift = 0.f;
-		if (C.Weather == EWeatherType::Rain || C.Weather == EWeatherType::Snow) TempShift -= 2.0f / 300.f;
-		else if (C.Weather == EWeatherType::Sunny && C.IsDay()) TempShift += 1.5f / 300.f;
-		else if (!C.IsDay() || C.GetSeason() == ESapienSeason::Winter) TempShift -= 1.5f / 300.f;
-		BodyTemp = FMath::Clamp(BodyTemp + TempShift * DeltaSeconds, 30.0f, 42.0f);
-	}
-
-	if (const UWorld* World = GetWorld())
-	{
-		const FVector MyLoc = GetActorLocation();
-		float ClosestDistSq = 600.f * 600.f;
-		bool bNearFire = false;
-		for (TActorIterator<ASapienCampfireActor> It(World); It; ++It)
-		{
-			if (const ASapienCampfireActor* Fire = *It)
-			{
-				const float DistSq = FVector::DistSquared(MyLoc, Fire->GetActorLocation());
-				if (DistSq < ClosestDistSq)
-				{
-					ClosestDistSq = DistSq;
-					bNearFire = true;
-				}
-			}
-		}
-
-		const float Alpha = bNearFire ? (1.f - FMath::Sqrt(ClosestDistSq) / 600.f) : 0.f;
-		const float TargetTemp = FMath::Lerp(37.0f, 39.5f, Alpha);
-		BodyTemp = FMath::FInterpTo(BodyTemp, TargetTemp, DeltaSeconds, 0.5f);
 	}
 
 	if (GutHealthBar <= 15.f)
@@ -448,7 +423,8 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 			const float OxyDrain = FatigueState == EFatigueState::Collapsed
 				? 10.f
 				: ((Speed2D <= 10.f) ? 2.5f : (Speed2D > 350.f ? 5.f : 3.5f)) * OxyDrainMult;
-			OxygenBar = FMath::Clamp(OxygenBar - OxyDrain * DeltaSeconds, 0.f, MaxOxygenBar);
+			// Breath runs out only while the head is under; at the surface it comes back.
+			OxygenBar = FMath::Clamp(OxygenBar + (bHeadUnderwater ? -OxyDrain : 25.f * OxyRegenMult) * DeltaSeconds, 0.f, MaxOxygenBar);
 			OxygenRegenDelayRemaining = 0.5f;
 			if (FatigueState == EFatigueState::Collapsed)
 			{
@@ -484,11 +460,14 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 			HealthBar = FMath::Clamp(HealthBar - 10.f * DeltaSeconds, 0.f, MaxHealthBar);
 		}
 	}
+
+	TickBody(DeltaSeconds);
 }
 
 void ASapienCharacter::OnJumped_Implementation()
 {
 	Super::OnJumped_Implementation();
+	USapienAudioSubsystem::Cue(this, TEXT("grunt_jump"), 0.35f);
 	float Mult = 1.f;
 	const USapienClockSubsystem* ClockSub = nullptr;
 	if (const UWorld* World = GetWorld())
@@ -556,6 +535,7 @@ void ASapienCharacter::ConsumeStamina(float Amount)
 void ASapienCharacter::ToggleInventory()
 {
 	bInventoryOpen = !bInventoryOpen;
+	USapienAudioSubsystem::Cue(this, TEXT("inventory"), 0.5f);
 	if (!bInventoryOpen)
 	{
 		bCraftingOpen = false;
@@ -604,6 +584,11 @@ void ASapienCharacter::InteractPressed()
 		}
 	}
 
+	if (TryEatOrDrink())
+	{
+		return;
+	}
+
 	if (InventorySlotsUsed >= MaxInventorySlots)
 	{
 		return;
@@ -640,6 +625,7 @@ void ASapienCharacter::InteractPressed()
 		for (const FString& Item : InventoryItems) { if (!Item.IsEmpty()) ++Used; }
 		InventorySlotsUsed = Used;
 		ClosestPickup->Destroy();
+		USapienAudioSubsystem::Cue(this, TEXT("pickup"), 0.7f);
 	}
 }
 
@@ -650,6 +636,7 @@ void ASapienCharacter::PerformAttack()
 		return;
 	}
 	ConsumeFoodForAttack();
+	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.6f);
 	if (UWorld* World = GetWorld())
 	{
 		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();
@@ -679,6 +666,8 @@ void ASapienCharacter::PerformHeavyAttack()
 	}
 	ConsumeFoodForAttack();
 	ConsumeStamina(15.f); // ConsumeFoodForAttack already takes 10, +15 = 25 total
+	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.9f);
+	USapienAudioSubsystem::Cue(this, TEXT("grunt_jump"), 0.6f);
 	if (UWorld* World = GetWorld())
 	{
 		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();

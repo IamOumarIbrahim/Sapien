@@ -30,6 +30,11 @@ public:
 
 	bool IsAlive() const { return State != ESapienCreatureState::Dead; }
 	ESapienEntityType GetType() const { return Type; }
+	ESapienCreatureState GetState() const { return State; }
+	bool IsSwarmOut() const { return IsActiveNow(); }
+
+	/** Meals left on the carcass. */
+	int32 Meat = 3;
 
 	/** Centre of the herd's home range; wandering stays around it. */
 	FVector Home = FVector::ZeroVector;
