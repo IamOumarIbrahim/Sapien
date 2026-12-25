@@ -62,6 +62,16 @@ protected:
 	void ToggleDebugPanel();
 	void HideDebugPanel();
 
+	TSharedPtr<class SSapienMenu> Menu;
+
+	void ShowHud();
+	void ShowMenu(bool bPauseMenu);
+	void HideMenu();
+	void OpenPauseMenu();
+	void ResumeGame();
+	void RestartLevel();
+	void QuitGame();
+
 	/** Returns true if the player should use UMG touch controls */
 	bool ShouldUseTouchControls() const;
 };

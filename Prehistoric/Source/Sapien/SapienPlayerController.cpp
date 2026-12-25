@@ -14,6 +14,11 @@
 #include "World/SSapienHud.h"
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
+#include "UI/SSapienMenu.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 
@@ -29,13 +34,21 @@ void ASapienPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController())
 	{
-		if (UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr)
+		// A clean launch shows the title screen. New Game and Restart reload with ?SapienPlay.
+		const TCHAR* Cmd = FCommandLine::Get();
+		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
+			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"));
+		if (bSkipTitle)
 		{
-			SAssignNew(HudWidget, SSapienHud, Cast<ASapienCharacter>(GetPawn()));
-			Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), HudWidget.ToSharedRef(), 5);
+			ShowHud();
+			SetShowMouseCursor(false);
+			SetInputMode(FInputModeGameOnly());
+		}
+		else
+		{
+			ShowMenu(false);
 		}
 	}
-
 	
 	// only spawn touch controls on local player controllers
 	if (IsLocalPlayerController() && ShouldUseTouchControls())
@@ -60,6 +73,10 @@ void ASapienPlayerController::BeginPlay()
 void ASapienPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+
+	// Esc stops Play-In-Editor, so P opens the pause menu too.
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ASapienPlayerController::OpenPauseMenu);
+	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &ASapienPlayerController::OpenPauseMenu);
 
 #if !UE_BUILD_SHIPPING
 	InputComponent->BindKey(EKeys::Insert, IE_Pressed, this, &ASapienPlayerController::ToggleDebugPanel);
@@ -131,5 +148,76 @@ void ASapienPlayerController::HideDebugPanel()
 void ASapienPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	HideDebugPanel();
+	HideMenu();
 	Super::EndPlay(EndPlayReason);
+}
+
+void ASapienPlayerController::ShowHud()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (Viewport && GetLocalPlayer() && !HudWidget.IsValid())
+	{
+		SAssignNew(HudWidget, SSapienHud, Cast<ASapienCharacter>(GetPawn()));
+		Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), HudWidget.ToSharedRef(), 5);
+	}
+}
+
+void ASapienPlayerController::ShowMenu(bool bPauseMenu)
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (!Viewport || !GetLocalPlayer())
+	{
+		return;
+	}
+	HideMenu();
+	SAssignNew(Menu, SSapienMenu)
+		.bPauseMenu(bPauseMenu)
+		.OnPrimary(FSimpleDelegate::CreateUObject(this, bPauseMenu ? &ASapienPlayerController::ResumeGame : &ASapienPlayerController::RestartLevel))
+		.OnRestart(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::RestartLevel))
+		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::QuitGame));
+	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), Menu.ToSharedRef(), 20);
+
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(Menu->GetDefaultFocus());
+	SetInputMode(Mode);
+	SetShowMouseCursor(true);
+}
+
+void ASapienPlayerController::HideMenu()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (Menu.IsValid() && Viewport && GetLocalPlayer())
+	{
+		Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), Menu.ToSharedRef());
+	}
+	Menu.Reset();
+}
+
+void ASapienPlayerController::OpenPauseMenu()
+{
+	if (!Menu.IsValid())
+	{
+		SetPause(true);
+		ShowMenu(true);
+	}
+}
+
+void ASapienPlayerController::ResumeGame()
+{
+	HideMenu();
+	SetPause(false);
+	// Keys released while the menu had focus must not stay held.
+	FlushPressedKeys();
+	SetShowMouseCursor(false);
+	SetInputMode(FInputModeGameOnly());
+}
+
+void ASapienPlayerController::RestartLevel()
+{
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, TEXT("SapienPlay"));
+}
+
+void ASapienPlayerController::QuitGame()
+{
+	UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
 }
