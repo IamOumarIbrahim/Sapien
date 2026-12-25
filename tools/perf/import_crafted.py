@@ -136,7 +136,7 @@ for (int i = 0; i < 3; i++) {
 float x = p.x + (n - 0.55) * 0.9 * p.y;
 float width = 0.75 * (1.0 - p.y) * smoothstep(0.0, 0.18, p.y) + 0.02;
 float m = saturate(1.0 - abs(x) / width) * saturate(1.25 - p.y - (1.0 - n) * 0.8);
-return (float3(1.0, 0.24, 0.02) * m * 14.0 + float3(1.0, 0.75, 0.25) * pow(m, 3.0) * 30.0);
+return (float3(1.0, 0.24, 0.02) * m * 1.9 + float3(1.0, 0.70, 0.20) * pow(m, 3.0) * 2.6);
 """)
 mel.connect_material_expressions(uvf, "", code, "UV"); mel.connect_material_expressions(time, "", code, "T")
 mel.connect_material_property(code, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)

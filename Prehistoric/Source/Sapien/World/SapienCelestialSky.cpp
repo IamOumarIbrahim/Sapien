@@ -2,6 +2,8 @@
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienBiomeWorld.h"
 #include "SapienCharacter.h"
+#include "UI/SapienDisplaySettings.h"
+#include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -25,6 +27,7 @@
 ASapienCelestialSky::ASapienCelestialSky()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = true; // picture settings preview live in the pause menu
 	// Tick after camera/pawn movement so sky bodies have 0.000 deg parallax at any camera height!
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 
@@ -386,7 +389,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 			const FLinearColor WarmHorizon(1.0f, 0.58f, 0.26f, 1.f);
 			const FLinearColor CrispDay(1.0f, 0.96f, 0.89f, 1.f);
 			DLC->SetLightColor(FMath::Lerp(WarmHorizon, CrispDay, FMath::SmoothStep(0.06f, 0.36f, SunElev)));
-			DLC->SetIntensity(bSolarEclipse ? 0.0f : (11.5f * FMath::Max(DayFactor, GoldenFactor * 0.65f) * WeatherDim));
+			DLC->SetIntensity(bSolarEclipse ? 0.0f : (9.5f * FMath::Max(DayFactor, GoldenFactor * 0.65f) * WeatherDim));
 			DLC->BloomScale = FMath::Lerp(0.18f, 0.44f, GoldenFactor);
 			DLC->SetCastShadows(DLC->Intensity > 0.01f); // no shadow pass for a dark light
 		}
@@ -465,7 +468,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 			else
 			{
 				const float NightSkyInt = bLunarEclipse ? 0.38f : (0.42f + 0.50f * IllumFrac + 0.35f * TwilightFactor);
-				const float DaySkyInt = FMath::Lerp(1.15f, 2.35f, GoldenFactor);
+				const float DaySkyInt = FMath::Lerp(1.6f, 2.5f, GoldenFactor); // more sky fill: gentler shadows
 				SLC->SetIntensity(FMath::Lerp(NightSkyInt, DaySkyInt, DayFactor));
 				const FLinearColor NightSkyCol = bLunarEclipse ? FLinearColor(0.55f, 0.24f, 0.18f)
 					: FMath::Lerp(FLinearColor(0.36f, 0.52f, 0.88f), FLinearColor(0.50f, 0.58f, 0.90f), TwilightFactor);
@@ -487,17 +490,32 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		}
 		else
 		{
-			const float NightBias = bLunarEclipse ? 1.5f : 1.7f; // dark-adapted eyes: night stays playable
+			const float NightBias = bLunarEclipse ? 1.1f : 1.15f; // dark-adapted eyes: night stays playable
 			const float DayBias = FMath::Lerp(0.15f, 0.9f, GoldenFactor);
 			TargetBias = FMath::Lerp(NightBias, DayBias, DayFactor);
 		}
 		ExposurePPComp->Settings.AutoExposureMinBrightness = 1.0f;
 		ExposurePPComp->Settings.AutoExposureMaxBrightness = 1.0f;
-		ExposurePPComp->Settings.AutoExposureBias = TargetBias;
+		const FSapienDisplaySettings& Display = FSapienDisplaySettings::Get();
+		ExposurePPComp->Settings.AutoExposureBias = TargetBias + Display.Brightness;
+		ExposurePPComp->Settings.MotionBlurAmount = Display.MotionBlur;
+		FPostProcessSettings& Grade = ExposurePPComp->Settings;
+		Grade.LocalExposureShadowContrastScale = Display.ShadowContrast;
+		Grade.LocalExposureHighlightContrastScale = Display.HighlightContrast;
+		Grade.bOverride_ColorGamma = true;    Grade.ColorGamma = FVector4(1.f, 1.f, 1.f, Display.Gamma);
+		Grade.bOverride_ColorContrast = true; Grade.ColorContrast = FVector4(1.f, 1.f, 1.f, Display.Contrast);
+		// the player's field of view; the opening cutscene uses its own camera
+		if (APlayerController* PC = World->GetFirstPlayerController())
+		{
+			if (const ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+			{
+				if (UCameraComponent* Cam = Char->GetFirstPersonCameraComponent()) Cam->SetFieldOfView(Display.FieldOfView);
+			}
+		}
 		// Night vision is nearly colourless.
 		ExposurePPComp->Settings.bOverride_ColorSaturation = true;
-		ExposurePPComp->Settings.ColorSaturation = FVector4(1.f, 1.f, 1.f, FMath::Lerp(0.55f, 1.f, DayFactor));
-		ExposurePPComp->Settings.BloomIntensity = bSolarEclipse ? 0.22f : 0.38f;
+		ExposurePPComp->Settings.ColorSaturation = FVector4(1.f, 1.f, 1.f, FMath::Lerp(0.55f, 1.f, DayFactor) * Display.Saturation);
+		ExposurePPComp->Settings.BloomIntensity = (bSolarEclipse ? 0.22f : 0.38f) * Display.Bloom;
 	}
 }
 

@@ -81,6 +81,8 @@ private:
 	void Enter(ESapienCreatureState NewState, float Seconds);
 	void Play(int32 Clip, bool bLoop, float Rate = 1.f);
 	void Move(float DeltaSeconds, float Speed);
+	/** True if the body would run into something solid going from here along Step; OutNormal is that surface. */
+	bool HitsSolid(const FVector& Step, FVector& OutNormal) const;
 	void Place(const FVector2D& Position, float Yaw, float DeltaSeconds);
 	void TickSwarm(float DeltaSeconds);
 	bool IsActiveNow() const;

@@ -50,6 +50,8 @@ private:
 	UPROPERTY() TObjectPtr<UVolumetricCloudComponent> Clouds;
 	UPROPERTY() TObjectPtr<UPostProcessComponent> Haze;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HazeMID;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GlareMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> GlareMID;
 	UPROPERTY() TObjectPtr<UDirectionalLightComponent> Lightning;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Crater;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Plume;
@@ -66,4 +68,5 @@ private:
 	UProceduralMeshComponent* MakeParticles(FName Name, UMaterialInterface* Material, int32 Count, float Box, float Height);
 	void Direct(float DeltaSeconds, struct FSapienClock& Clock, const FVector& Eye);
 	void UpdateFires();
+	void UpdateGlare(class APlayerController* PC, const class ASapienCelestialSky* Sky, const struct FSapienClock& Clock, const FVector& Eye, float Day);
 };

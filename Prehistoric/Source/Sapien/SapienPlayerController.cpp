@@ -12,6 +12,7 @@
 #include "Widgets/Input/SVirtualJoystick.h"
 #include "World/SWorldDebugPanel.h"
 #include "World/SSapienHud.h"
+#include "World/SapienViewShot.h"
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
 #include "UI/SSapienMenu.h"
@@ -44,7 +45,9 @@ void ASapienPlayerController::BeginPlay()
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
 			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
-			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit"));
+			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit"))
+			|| FCString::Stristr(Cmd, TEXT("SapienView="));
+		SapienViewShot::Start(this);
 		const bool bIntro = GetWorld()->URL.HasOption(TEXT("SapienIntro")) || FParse::Param(Cmd, TEXT("SapienIntroShots"));
 		if (bIntro)
 		{

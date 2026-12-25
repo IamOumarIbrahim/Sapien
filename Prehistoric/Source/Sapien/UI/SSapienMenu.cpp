@@ -2,6 +2,9 @@
 #include "World/SapienBiomeWorld.h"
 #include "Audio/SapienAudioSubsystem.h"
 #include "Widgets/Input/SSlider.h"
+#include "UI/SapienDisplaySettings.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Styling/CoreStyle.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -16,6 +19,7 @@
 void SSapienMenu::Construct(const FArguments& InArgs)
 {
 	bPause = InArgs._bPauseMenu;
+	bSettings = FParse::Param(FCommandLine::Get(), TEXT("SapienSettingsShot"));
 	Resume = InArgs._OnPrimary;
 
 	const FLinearColor Edge(0.45f, 0.30f, 0.14f, 0.9f);
@@ -51,50 +55,22 @@ void SSapienMenu::Construct(const FArguments& InArgs)
 		Add(MakeButton(LOCTEXT("NewGame", "New Game"), InArgs._OnPrimary, true, &PrimaryButton));
 		Add(MakeButton(LOCTEXT("Continue", "Continue (no save yet)"), FSimpleDelegate(), false));
 	}
-	const TAttribute<FText> Distance = TAttribute<FText>::CreateLambda([]()
-	{
-		return FText::Format(LOCTEXT("Distance", "Render Distance: {0}"), FText::FromString(ASapienBiomeWorld::GetRenderDistanceName()));
-	});
-	Add(MakeButton(Distance, InArgs._OnRenderDistance, true));
-	const TAttribute<FText> Screen = TAttribute<FText>::CreateLambda([]()
-	{
-		return GSystemResolution.WindowMode == EWindowMode::Windowed
-			? LOCTEXT("FullscreenOff", "Fullscreen: Off") : LOCTEXT("FullscreenOn", "Fullscreen: On");
-	});
-	Add(MakeButton(Screen, FSimpleDelegate::CreateLambda([]()
-	{
-		UGameUserSettings* Settings = GEngine->GetGameUserSettings();
-		const bool bGoFull = GSystemResolution.WindowMode == EWindowMode::Windowed;
-		Settings->SetFullscreenMode(bGoFull ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
-		Settings->SetScreenResolution(bGoFull ? Settings->GetDesktopResolution() : FIntPoint(1600, 900));
-		Settings->ApplyResolutionSettings(false);
-		Settings->SaveSettings();
-	}), true));
-	const TAttribute<FText> Mute = TAttribute<FText>::CreateLambda([]()
-	{
-		return FSapienAudioSettings::Get().bMuted ? LOCTEXT("SoundOff", "Sound: Off") : LOCTEXT("SoundOn", "Sound: On");
-	});
-	Add(MakeButton(Mute, FSimpleDelegate::CreateLambda([]()
-	{
-		FSapienAudioSettings& S = FSapienAudioSettings::Get();
-		S.bMuted = !S.bMuted;
-		S.Save();
-	}), true));
-	Add(MakeVolume(LOCTEXT("Master", "Master"), &FSapienAudioSettings::Master));
-	Add(MakeVolume(LOCTEXT("Ambience", "Ambience"), &FSapienAudioSettings::Ambience));
-	Add(MakeVolume(LOCTEXT("Effects", "Effects"), &FSapienAudioSettings::Effects));
+	Add(MakeButton(LOCTEXT("Settings", "Settings"), FSimpleDelegate::CreateLambda([this]() { bSettings = true; }), true));
 	Add(MakeButton(LOCTEXT("Quit", "Quit"), InArgs._OnQuit, true));
 
 	ChildSlot
 	[
 		SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor(FLinearColor(0.f, 0.f, 0.f, bPause ? 0.55f : 0.35f))
+		.BorderBackgroundColor_Lambda([this]() { return FSlateColor(FLinearColor(0.f, 0.f, 0.f, bSettings ? 0.08f : bPause ? 0.55f : 0.35f)); })
 		.HAlign(HAlign_Left)
 		.VAlign(VAlign_Center)
 		.Padding(FMargin(110.f, 0.f))
 		[
-			SNew(SBox).WidthOverride(360.f)[ Column ]
+			SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this]() { return bSettings ? 1 : 0; })
+			+ SWidgetSwitcher::Slot()[ SNew(SBox).WidthOverride(360.f)[ Column ] ]
+			+ SWidgetSwitcher::Slot()[ SNew(SBox).WidthOverride(520.f).MaxDesiredHeight(780.f)[ MakeSettings(InArgs._OnRenderDistance) ] ]
 		]
 	];
 }
@@ -152,8 +128,161 @@ TSharedRef<SWidget> SSapienMenu::MakeVolume(const FText& Label, float FSapienAud
 		];
 }
 
+TSharedRef<SWidget> SSapienMenu::MakeSlider(const FText& Label, float Min, float Max, float Step, TFunction<float()> Read, TFunction<void(float)> Write, TFunction<FText(float)> Show)
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(260.f)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([Label, Read, Show]() { return FText::Format(LOCTEXT("Slider", "{0}: {1}"), Label, Show(Read())); })
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+				.ColorAndOpacity(FLinearColor(0.85f, 0.80f, 0.70f))
+				.ShadowOffset(FVector2D(1.f, 1.f))
+				.ShadowColorAndOpacity(FLinearColor::Black)
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+		[
+			SNew(SSlider)
+			.MouseUsesStep(true)
+			.StepSize(Step / (Max - Min))
+			.Value_Lambda([Read, Min, Max]() { return (Read() - Min) / (Max - Min); })
+			.OnValueChanged_Lambda([Write, Min, Max, Step](float V) { Write(FMath::GridSnap(Min + V * (Max - Min), Step)); })
+		];
+}
+
+TSharedRef<SWidget> SSapienMenu::MakeSettings(const FSimpleDelegate& OnRenderDistance)
+{
+	TSharedRef<SScrollBox> List = SNew(SScrollBox);
+	auto Add = [&List](TSharedRef<SWidget> Widget) { List->AddSlot().Padding(0.f, 4.f, 12.f, 4.f)[ Widget ]; };
+	auto Heading = [&Add](const FText& Text)
+	{
+		Add(SNew(STextBlock).Text(Text).Font(FCoreStyle::GetDefaultFontStyle("Bold", 18)).ColorAndOpacity(FLinearColor(0.80f, 0.68f, 0.48f)));
+	};
+	auto Percent = [](float V) { return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V * 100.f))); };
+	UGameUserSettings* User = GEngine->GetGameUserSettings();
+
+	auto Display = [this, &Add, Percent](const FText& Label, float FSapienDisplaySettings::* Value, float Min, float Max, float Step, TFunction<FText(float)> Show)
+	{
+		Add(MakeSlider(Label, Min, Max, Step,
+			[Value]() { return FSapienDisplaySettings::Get().*Value; },
+			[Value](float V) { FSapienDisplaySettings::Get().*Value = V; FSapienDisplaySettings::Get().Save(); }, Show));
+	};
+	Heading(LOCTEXT("Picture", "PICTURE"));
+	Display(LOCTEXT("Glare", "Glare"), &FSapienDisplaySettings::Glare, 0.f, 2.f, 0.1f, Percent);
+	Display(LOCTEXT("Bloom", "Bloom"), &FSapienDisplaySettings::Bloom, 0.f, 2.f, 0.1f, Percent);
+	Display(LOCTEXT("Brightness", "Brightness"), &FSapienDisplaySettings::Brightness, -1.f, 1.f, 0.1f,
+		[](float V) { return FText::FromString(FString::Printf(TEXT("%+.1f"), V)); });
+	Display(LOCTEXT("Blur", "Motion blur"), &FSapienDisplaySettings::MotionBlur, 0.f, 1.f, 0.1f, Percent);
+	Display(LOCTEXT("FOV", "Field of view"), &FSapienDisplaySettings::FieldOfView, 70.f, 110.f, 1.f,
+		[](float V) { return FText::AsNumber(FMath::RoundToInt(V)); });
+
+	Display(LOCTEXT("Gamma", "Gamma"), &FSapienDisplaySettings::Gamma, 0.7f, 1.4f, 0.05f, Percent);
+	Display(LOCTEXT("Contrast", "Contrast"), &FSapienDisplaySettings::Contrast, 0.7f, 1.3f, 0.02f, Percent);
+	Display(LOCTEXT("Saturation", "Saturation"), &FSapienDisplaySettings::Saturation, 0.5f, 1.5f, 0.05f, Percent);
+	Display(LOCTEXT("ShadowC", "Shadow contrast"), &FSapienDisplaySettings::ShadowContrast, 0.2f, 1.f, 0.05f, Percent);
+	Display(LOCTEXT("HighC", "Highlight contrast"), &FSapienDisplaySettings::HighlightContrast, 0.3f, 1.f, 0.05f, Percent);
+	Display(LOCTEXT("Firelight", "Firelight"), &FSapienDisplaySettings::Firelight, 0.3f, 2.f, 0.1f, Percent);
+	Add(MakeButton(LOCTEXT("SaveSettings", "Save settings"), FSimpleDelegate::CreateLambda([this]()
+	{
+		FSapienDisplaySettings::Get().Save();
+		FSapienAudioSettings::Get().Save();
+		GEngine->GetGameUserSettings()->SaveSettings();
+		bSettings = false;
+	}), true));
+	Add(MakeButton(LOCTEXT("ResetPicture", "Reset picture to defaults"), FSimpleDelegate::CreateLambda([]()
+	{
+		FSapienDisplaySettings::Get() = FSapienDisplaySettings();
+		FSapienDisplaySettings::Get().Save();
+	}), true));
+
+	Heading(LOCTEXT("Screen", "DISPLAY"));
+	const TAttribute<FText> Screen = TAttribute<FText>::CreateLambda([]()
+	{
+		return GSystemResolution.WindowMode == EWindowMode::Windowed
+			? LOCTEXT("FullscreenOff", "Fullscreen: Off") : LOCTEXT("FullscreenOn", "Fullscreen: On");
+	});
+	Add(MakeButton(Screen, FSimpleDelegate::CreateLambda([User]()
+	{
+		const bool bGoFull = GSystemResolution.WindowMode == EWindowMode::Windowed;
+		User->SetFullscreenMode(bGoFull ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+		User->SetScreenResolution(bGoFull ? User->GetDesktopResolution() : FIntPoint(1600, 900));
+		User->ApplyResolutionSettings(false);
+		User->SaveSettings();
+	}), true));
+	const TAttribute<FText> Sync = TAttribute<FText>::CreateLambda([User]()
+	{
+		return User->IsVSyncEnabled() ? LOCTEXT("SyncOn", "VSync: On") : LOCTEXT("SyncOff", "VSync: Off");
+	});
+	Add(MakeButton(Sync, FSimpleDelegate::CreateLambda([User]()
+	{
+		User->SetVSyncEnabled(!User->IsVSyncEnabled());
+		User->ApplyNonResolutionSettings();
+		User->SaveSettings();
+	}), true));
+	// the engine stores 0 for "no limit"; the slider shows that at its right end
+	Add(MakeSlider(LOCTEXT("Fps", "Frame rate limit"), 30.f, 165.f, 5.f,
+		[User]() { const float L = User->GetFrameRateLimit(); return L <= 0.f ? 165.f : L; },
+		[User](float V) { User->SetFrameRateLimit(V >= 165.f ? 0.f : V); User->ApplyNonResolutionSettings(); User->SaveSettings(); },
+		[](float V) { return V >= 165.f ? LOCTEXT("NoLimit", "none") : FText::AsNumber(FMath::RoundToInt(V)); }));
+	Add(MakeSlider(LOCTEXT("Scale", "Resolution scale"), 50.f, 100.f, 5.f,
+		[User]() { float N = 1.f, V = 100.f, Lo = 0.f, Hi = 100.f; User->GetResolutionScaleInformationEx(N, V, Lo, Hi); return FMath::Clamp(V <= 0.f ? 100.f : V, 50.f, 100.f); },
+		[User](float V) { User->SetResolutionScaleValueEx(V); User->ApplyNonResolutionSettings(); User->SaveSettings(); },
+		[](float V) { return FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(V))); }));
+
+	Heading(LOCTEXT("Graphics", "GRAPHICS"));
+	const TAttribute<FText> Distance = TAttribute<FText>::CreateLambda([]()
+	{
+		return FText::Format(LOCTEXT("Distance", "Render Distance: {0}"), FText::FromString(ASapienBiomeWorld::GetRenderDistanceName()));
+	});
+	Add(MakeButton(Distance, OnRenderDistance, true));
+	auto Level = [this, &Add, User](const FText& Label, int32 (UGameUserSettings::*Read)() const, void (UGameUserSettings::*Write)(int32))
+	{
+		Add(MakeSlider(Label, 0.f, 3.f, 1.f,
+			[User, Read]() { return static_cast<float>(FMath::Clamp((User->*Read)(), 0, 3)); },
+			[User, Write](float V) { (User->*Write)(FMath::RoundToInt(V)); User->ApplyNonResolutionSettings(); User->SaveSettings(); },
+			[](float V)
+			{
+				const FText Names[] = { LOCTEXT("Low", "Low"), LOCTEXT("Medium", "Medium"), LOCTEXT("High", "High"), LOCTEXT("Epic", "Epic") };
+				return Names[FMath::Clamp(FMath::RoundToInt(V), 0, 3)];
+			}));
+	};
+	Level(LOCTEXT("Shadows", "Shadows"), &UGameUserSettings::GetShadowQuality, &UGameUserSettings::SetShadowQuality);
+	Level(LOCTEXT("GI", "Global illumination"), &UGameUserSettings::GetGlobalIlluminationQuality, &UGameUserSettings::SetGlobalIlluminationQuality);
+	Level(LOCTEXT("Reflections", "Reflections"), &UGameUserSettings::GetReflectionQuality, &UGameUserSettings::SetReflectionQuality);
+	Level(LOCTEXT("Textures", "Textures"), &UGameUserSettings::GetTextureQuality, &UGameUserSettings::SetTextureQuality);
+	Level(LOCTEXT("Effects3", "Effects"), &UGameUserSettings::GetVisualEffectQuality, &UGameUserSettings::SetVisualEffectQuality);
+	Level(LOCTEXT("Foliage", "Foliage"), &UGameUserSettings::GetFoliageQuality, &UGameUserSettings::SetFoliageQuality);
+	Level(LOCTEXT("AA", "Anti-aliasing"), &UGameUserSettings::GetAntiAliasingQuality, &UGameUserSettings::SetAntiAliasingQuality);
+	Level(LOCTEXT("Post", "Post-processing"), &UGameUserSettings::GetPostProcessingQuality, &UGameUserSettings::SetPostProcessingQuality);
+
+	Heading(LOCTEXT("Sound", "SOUND"));
+	const TAttribute<FText> Mute = TAttribute<FText>::CreateLambda([]()
+	{
+		return FSapienAudioSettings::Get().bMuted ? LOCTEXT("SoundOff", "Sound: Off") : LOCTEXT("SoundOn", "Sound: On");
+	});
+	Add(MakeButton(Mute, FSimpleDelegate::CreateLambda([]()
+	{
+		FSapienAudioSettings& S = FSapienAudioSettings::Get();
+		S.bMuted = !S.bMuted;
+		S.Save();
+	}), true));
+	Add(MakeVolume(LOCTEXT("Master", "Master"), &FSapienAudioSettings::Master));
+	Add(MakeVolume(LOCTEXT("Ambience", "Ambience"), &FSapienAudioSettings::Ambience));
+	Add(MakeVolume(LOCTEXT("Effects", "Effects"), &FSapienAudioSettings::Effects));
+	Add(MakeButton(LOCTEXT("Back", "Back"), FSimpleDelegate::CreateLambda([this]() { bSettings = false; }), true));
+	return List;
+}
+
 FReply SSapienMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
+	if (bSettings && Event.GetKey() == EKeys::Escape)
+	{
+		bSettings = false;
+		return FReply::Handled();
+	}
 	if (bPause && (Event.GetKey() == EKeys::Escape || Event.GetKey() == EKeys::P))
 	{
 		Resume.ExecuteIfBound();

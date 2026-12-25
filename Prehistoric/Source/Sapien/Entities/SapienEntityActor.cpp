@@ -1,4 +1,5 @@
 #include "Entities/SapienEntityActor.h"
+#include "ProceduralMeshComponent.h"
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienTerrainGen.h"
 #include "SapienCharacter.h"
@@ -410,6 +411,33 @@ void ASapienEntityActor::Place(const FVector2D& Position, float Yaw, float Delta
 	SetActorLocationAndRotation(FVector(Position, BaseZ + HalfHeight), Rotation);
 }
 
+bool ASapienEntityActor::HitsSolid(const FVector& Step, FVector& OutNormal) const
+{
+	if (Step.IsNearlyZero()) return false;
+	const FVector Extent = HitBox->GetUnscaledBoxExtent();
+	const float Radius = FMath::Clamp(Extent.Y, 8.f, 80.f);
+	const FVector Forward = Step.GetSafeNormal2D();
+	// lead with the chest and head, not only the middle of the body; kept just above the ground
+	FVector From = GetActorLocation();
+	From.Z += FMath::Max(0.f, Radius - Extent.Z) + 10.f;
+	From += Forward * FMath::Max(0.f, Extent.X - Radius);
+	TArray<FHitResult> Hits;
+	FCollisionQueryParams Query;
+	Query.AddIgnoredActor(this);
+	GetWorld()->SweepMultiByObjectType(Hits, From, From + Step, FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(Radius), Query);
+	for (const FHitResult& Hit : Hits)
+	{
+		// the terrain is handled by CanStandAt; leaves, ferns and bushes have no collision at all
+		if (!Hit.GetComponent() || Hit.GetComponent()->IsA<UProceduralMeshComponent>()) continue;
+		const FVector Normal = Hit.bStartPenetrating ? Hit.Normal : Hit.ImpactNormal;
+		if (Normal.Z > 0.7f || FVector::DotProduct(Step, Normal) >= 0.f) continue; // walkable, or already leaving it
+		OutNormal = Normal;
+		return true;
+	}
+	return false;
+}
+
 void ASapienEntityActor::Move(float DeltaSeconds, float Speed)
 {
 	const bool bRun = State == ESapienCreatureState::Flee || State == ESapienCreatureState::Chase;
@@ -434,16 +462,8 @@ void ASapienEntityActor::Move(float DeltaSeconds, float Speed)
 			{
 				return false;
 			}
-			if (Species->Move == ELocomotion::Water)
-			{
-				return true;
-			}
-			FHitResult Hit;
-			FCollisionQueryParams Params;
-			Params.AddIgnoredActor(this);
-			const FVector From = Location + FVector(0.f, 0.f, 20.f);
-			return !GetWorld()->LineTraceSingleByObjectType(Hit, From, From + Dir * Look, FCollisionObjectQueryParams(ECC_WorldStatic), Params)
-				|| Hit.ImpactNormal.Z > 0.6f;
+			FVector Normal;
+			return !HitsSolid(Dir * Look, Normal);
 		};
 		SteerYaw = Desired;
 		bool bFound = false;
@@ -463,7 +483,17 @@ void ASapienEntityActor::Move(float DeltaSeconds, float Speed)
 	}
 
 	const float Yaw = FMath::FixedTurn(GetActorRotation().Yaw, SteerYaw, (bRun ? 260.f : 110.f) * DeltaSeconds);
-	const FVector2D Next = Here + FVector2D(FRotator(0.f, Yaw, 0.f).Vector()) * Speed * DeltaSeconds;
+	FVector Step = FRotator(0.f, Yaw, 0.f).Vector() * Speed * DeltaSeconds;
+	// never pass through solid things: slide along the surface, or stand still and pick a new way
+	FVector Normal;
+	if (HitsSolid(Step, Normal))
+	{
+		Step = FVector::VectorPlaneProject(Step, Normal.GetSafeNormal2D());
+		Step.Z = 0.f;
+		if (HitsSolid(Step, Normal)) Step = FVector::ZeroVector;
+		ProbeTimer = 0.f;
+	}
+	const FVector2D Next = Here + FVector2D(Step);
 	Place(CanStandAt(Next) ? Next : Here, Yaw, DeltaSeconds);
 }
 

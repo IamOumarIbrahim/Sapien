@@ -3,6 +3,7 @@
 #include "World/SapienCelestialSky.h"
 #include "World/SapienBiomeWorld.h"
 #include "World/SapienTerrainGen.h"
+#include "UI/SapienDisplaySettings.h"
 #include "Entities/SapienCampfireActor.h"
 #include "SapienCharacter.h"
 #include "ProceduralMeshComponent.h"
@@ -57,6 +58,7 @@ namespace
 ASapienWeatherFX::ASapienWeatherFX()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
 	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
@@ -67,6 +69,8 @@ ASapienWeatherFX::ASapienWeatherFX()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Smoke(TEXT("/Game/Environment/Crafted/Materials/M_CampfireSmoke.M_CampfireSmoke"));
 	static ConstructorHelpers::FObjectFinder<UMaterialParameterCollection> Mpc(TEXT("/Game/Environment/Weather/MPC_Weather.MPC_Weather"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Glare(TEXT("/Game/Environment/Sky/M_Glare.M_Glare"));
+	GlareMaterial = Glare.Object;
 	FallMaterial = Fall.Object;
 	EmberMaterial = Ember.Object;
 	HazeMaterial = Shimmer.Object;
@@ -168,6 +172,10 @@ void ASapienWeatherFX::BeginPlay()
 	{
 		HazeMID = UMaterialInstanceDynamic::Create(HazeMaterial, this);
 	}
+	if (GlareMaterial)
+	{
+		GlareMID = UMaterialInstanceDynamic::Create(GlareMaterial, this);
+	}
 	const TCHAR* Cmd = FCommandLine::Get();
 	bAuto = !FCString::Stristr(Cmd, TEXT("SapienBenchmark")) && !FCString::Stristr(Cmd, TEXT("Audit")) && !FCString::Stristr(Cmd, TEXT("Shots"));
 }
@@ -250,6 +258,12 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UWorld* World = GetWorld();
+	if (World->IsPaused())
+	{
+		// the settings page previews the glare slider while the game stands still
+		if (GlareMID) GlareMID->SetScalarParameterValue(TEXT("Amount"), FSapienDisplaySettings::Get().Glare);
+		return;
+	}
 	USapienClockSubsystem* Sub = World->GetSubsystem<USapienClockSubsystem>();
 	APlayerController* PC = World->GetFirstPlayerController();
 	if (!Sub || !PC || !PC->PlayerCameraManager) return;
@@ -367,7 +381,7 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 		Fog->SetVolumetricFog(bVolumetric);
 		Fog->SetVolumetricFogDistance(7000.f);
 		// cool the low warm sun out of fog and driven snow
-		Fog->SetVolumetricFogAlbedo(Clock.Weather == EWeatherType::Foggy || SnowNow > 0.5f ? FColor(170, 195, 235) : FColor::White);
+		Fog->SetVolumetricFogAlbedo(DustNow > 0.3f ? FColor(190, 118, 58) : Clock.Weather == EWeatherType::Foggy || SnowNow > 0.5f ? FColor(170, 195, 235) : FColor::White);
 		Fog->SetVolumetricFogExtinctionScale(FogNow > 0.5f ? 1.8f : 0.8f); // thick fog and blizzards close in
 		Fog->SetVolumetricFogScatteringDistribution(0.6f); // forward scattering: light shafts through the trees
 	}
@@ -398,6 +412,8 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 		Haze->Settings.WeightedBlendables.Array.Reset();
 		if (Heat > 0.02f) Haze->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, HazeMID));
 	}
+	else Haze->Settings.WeightedBlendables.Array.Reset();
+	UpdateGlare(PC, Sky, Clock, Eye, Day);
 	Haze->Settings.bOverride_LensFlareIntensity = true;
 	Haze->Settings.LensFlareIntensity = 0.6f * Heat;
 	Haze->Settings.bOverride_WhiteTemp = Heat > 0.02f;
@@ -434,7 +450,7 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 		if (UPointLightComponent* Glow = Pair.Value.Get())
 		{
 			const float N = FMath::PerlinNoise1D(Now * 6.3f) * 0.6f + FMath::PerlinNoise1D(Now * 17.f) * 0.4f;
-			Glow->SetIntensity(34.f * (1.f + 0.35f * N));
+			Glow->SetIntensity(9.f * FSapienDisplaySettings::Get().Firelight * (1.f + 0.22f * N));
 		}
 	}
 
@@ -450,4 +466,73 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 			LastShake = Shake;
 		}
 	}
+}
+
+/** Feeds M_Glare: slot 0 is the sun (or the moon at night), slots 1-3 the nearest fires. */
+void ASapienWeatherFX::UpdateGlare(APlayerController* PC, const ASapienCelestialSky* Sky, const FSapienClock& Clock, const FVector& Eye, float Day)
+{
+	if (!GlareMID) return;
+	int32 Width = 0, Height = 0;
+	PC->GetViewportSize(Width, Height);
+	const float Amount = FSapienDisplaySettings::Get().Glare;
+	const FVector Look = PC->PlayerCameraManager->GetCameraRotation().Vector();
+
+	GlareMID->SetVectorParameterValue(TEXT("S0"), FLinearColor(0.f, 0.f, 0.f, 0.f));
+	int32 Slot = 0;
+	auto Put = [&](const FVector& Where, float Strength, const FLinearColor& Color, float Size)
+	{
+		FVector2D Screen;
+		if (Slot > 3 || Strength <= 0.002f || Width <= 0 || Height <= 0 || (Where - Eye).GetSafeNormal().Dot(Look) < 0.25f) return;
+		if (!PC->ProjectWorldLocationToScreen(Where, Screen)) return;
+		const FVector2D UV(Screen.X / Width, Screen.Y / Height);
+		if (UV.X < -0.3f || UV.X > 1.3f || UV.Y < -0.3f || UV.Y > 1.3f) return;
+		GlareMID->SetVectorParameterValue(*FString::Printf(TEXT("S%d"), Slot), FLinearColor(UV.X, UV.Y, FVector::Dist(Where, Eye), Strength));
+		GlareMID->SetVectorParameterValue(*FString::Printf(TEXT("C%d"), Slot), FLinearColor(Color.R, Color.G, Color.B, Size));
+		++Slot;
+	};
+
+	// thick air swallows the glare of anything in the sky
+	const float Clear = (1.f - 0.85f * CloudNow) * (1.f - FMath::Clamp(FogNow * 1.6f, 0.f, 0.9f)) * (1.f - 0.8f * DustNow);
+	if (Sky && Clock.CurrentEvent != ESapienEvent::SolarEclipse)
+	{
+		const FVector Sun = Sky->GetSunDirection();
+		const FVector Moon = Sky->GetMoonDirection();
+		if (Sun.Z > -0.03f)
+		{
+			const float High = FMath::SmoothStep(0.05f, 0.4f, static_cast<float>(Sun.Z));
+			const FLinearColor Warm = FMath::Lerp(FLinearColor(1.f, 0.55f, 0.22f), FLinearColor(1.f, 0.93f, 0.80f), High);
+			Put(Eye + Sun * 340000.f, FMath::SmoothStep(-0.03f, 0.08f, static_cast<float>(Sun.Z)) * Clear * 0.9f, Warm, 1.f);
+		}
+		else if (Moon.Z > 0.f)
+		{
+			const float Lit = 0.5f * (1.f - FMath::Cos(Clock.GetMoonPhaseFraction() * 2.f * PI));
+			Put(Eye + Moon * 300000.f, Lit * Clear * 0.22f * (1.f - Day), FLinearColor(0.62f, 0.74f, 1.f), 0.6f);
+		}
+	}
+	Slot = FMath::Max(Slot, 1); // ghosts belong to the sky source only
+	TArray<FVector> Flames;
+	for (auto& Pair : Fires)
+	{
+		if (Pair.Key.IsValid() && Pair.Value.IsValid() && Pair.Value->IsVisible())
+		{
+			const FVector Flame = Pair.Key->GetActorLocation() + FVector(0.f, 0.f, 45.f);
+			if (FVector::DistSquared(Flame, Eye) < FMath::Square(6000.f)) Flames.Add(Flame);
+		}
+	}
+	Flames.Sort([&Eye](const FVector& A, const FVector& B) { return FVector::DistSquared(A, Eye) < FVector::DistSquared(B, Eye); });
+	const float Flicker = 1.f + 0.18f * FMath::PerlinNoise1D(GetWorld()->GetTimeSeconds() * 7.f);
+	for (const FVector& Flame : Flames)
+	{
+		const float Size = FMath::Clamp(320.f / FVector::Dist(Flame, Eye), 0.12f, 1.1f);
+		Put(Flame, FMath::Lerp(0.20f, 0.06f, Day) * Flicker, FLinearColor(1.f, 0.46f, 0.12f), Size);
+	}
+	// empty the slots nobody took
+	for (int32 i = Slot; i < 4; ++i)
+	{
+		GlareMID->SetVectorParameterValue(*FString::Printf(TEXT("S%d"), i), FLinearColor(0.f, 0.f, 0.f, 0.f));
+	}
+	GlareMID->SetScalarParameterValue(TEXT("Amount"), Amount);
+	GlareMID->SetScalarParameterValue(TEXT("Dust"), DustNow);
+	GlareMID->SetScalarParameterValue(TEXT("DustLum"), FMath::Lerp(0.05f, 1.f, Day));
+	Haze->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, GlareMID));
 }

@@ -66,7 +66,9 @@ ASapienCampfireActor::ASapienCampfireActor()
 	Glow->SetRelativeLocation(FVector(0.f, 0.f, 62.f));
 	Glow->SetLightColor(FLinearColor(1.f, 0.45f, 0.12f));
 	Glow->SetIntensityUnits(ELightUnits::Candelas);
-	Glow->SetIntensity(28.f);
+	Glow->SetIntensity(9.f);
+	Glow->SetSourceRadius(22.f);     // a fire is a wide source: soft edged shadows
+	Glow->SetSoftSourceRadius(35.f);
 	Glow->SetAttenuationRadius(1100.f);
 	Glow->SetCastShadows(false);
 

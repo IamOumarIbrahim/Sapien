@@ -31,6 +31,11 @@ private:
 
 	TSharedRef<SWidget> MakeVolume(const FText& Label, float FSapienAudioSettings::* Level);
 
+	/** A labelled slider over [Min, Max]. */
+	TSharedRef<SWidget> MakeSlider(const FText& Label, float Min, float Max, float Step, TFunction<float()> Read, TFunction<void(float)> Write, TFunction<FText(float)> Show);
+	TSharedRef<SWidget> MakeSettings(const FSimpleDelegate& OnRenderDistance);
+
+	bool bSettings = false;
 	FButtonStyle ButtonStyle;
 	TSharedPtr<SWidget> PrimaryButton;
 	FSimpleDelegate Resume;
