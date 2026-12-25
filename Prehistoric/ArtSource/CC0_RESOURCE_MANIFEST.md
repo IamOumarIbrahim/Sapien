@@ -252,3 +252,6 @@ Comparison sheet: `Prehistoric/ArtSource/BiomeElements/realistic_props_compariso
 
 ## Night sky
 - NASA SVS "Deep Star Maps 2020" (public domain, credit NASA/Goddard Space Flight Center Scientific Visualization Studio, Gaia DR2): https://svs.gsfc.nasa.gov/4851 (processed by `Sky/prepare_starmap.py`).
+
+- Poly Haven `brown_mud_02` (CC0): T_Bank_Mud_*, mud on river banks. https://polyhaven.com/a/brown_mud_02
+- Poly Haven `gravel_ground_01` (CC0): T_Bank_Gravel_*, gravel bars and patches. https://polyhaven.com/a/gravel_ground_01

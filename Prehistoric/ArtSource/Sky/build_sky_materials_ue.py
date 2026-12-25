@@ -225,7 +225,23 @@ st_tex.set_editor_property("code", """float3 d = normalize(P);
 float2 uv = float2(frac(0.5 - atan2(-d.y, d.x) / 6.2831853), acos(clamp(d.z, -1.0, 1.0)) / 3.14159265);
 float3 t = Texture2DSampleLevel(Tex, TexSampler, uv, 0).rgb;
 // Keep the gaps between stars black; stars and the galaxy stay bright.
-return t * t / (t + 0.010) * 3.2;""")
+float3 c = t * t / (t + 0.010) * 3.2;
+// glare: only the brightest stars spread a soft four-point glow
+uint w, h; Tex.GetDimensions(w, h);
+float2 px = 1.0 / float2(w, h);
+float3 g = 0;
+for (int k = 1; k <= 3; ++k) {
+  float f = 0.22 / (k*k);
+  g += f * max(Texture2DSampleLevel(Tex, TexSampler, uv + float2(px.x*k*1.4, 0), 0).rgb - 0.45, 0);
+  g += f * max(Texture2DSampleLevel(Tex, TexSampler, uv - float2(px.x*k*1.4, 0), 0).rgb - 0.45, 0);
+  g += f * max(Texture2DSampleLevel(Tex, TexSampler, uv + float2(0, px.y*k*1.4), 0).rgb - 0.45, 0);
+  g += f * max(Texture2DSampleLevel(Tex, TexSampler, uv - float2(0, px.y*k*1.4), 0).rgb - 0.45, 0);
+}
+c += g * 2.2;
+// stars shimmer, most near the horizon where the air is thickest
+float seed = frac(sin(dot(floor(d*420.0), float3(12.9898, 78.233, 37.719))) * 43758.5453);
+float amp = lerp(0.35, 0.06, saturate(d.z*2.0));
+return c * (1.0 + amp * sin(View.GameTime * (2.0 + 5.0*seed) + seed*40.0));""")
 mel.connect_material_expressions(lpos, "", st_tex, "P")
 mel.connect_material_expressions(tobj, "", st_tex, "Tex")
 st_int = add_scalar(m_star, "StarIntensity", 1.0, -720, 80)
@@ -277,7 +293,26 @@ z_band = add_op(m_star, unreal.MaterialExpressionMultiply, z_sat, p_zglow, 20, 6
 sky_glow_raw = add_op(m_star, unreal.MaterialExpressionAdd, h_band, z_band, 160, 560)
 sky_glow = add_op(m_star, unreal.MaterialExpressionMultiply, sky_glow_raw, above_h, 300, 560)
 
-st_final = add_op(m_star, unreal.MaterialExpressionAdd, st_m2, sky_glow, 420, 160)
+# Warm band on the horizon around the rising or setting sun
+p_sun = add_vec(m_star, "SunDirWorld", (1.0, 0.0, 0.0, 0.0), -160, 980)
+p_warm = add_vec(m_star, "SunGlowColor", (0.0, 0.0, 0.0, 1.0), -160, 1150)
+band = mel.create_material_expression(m_star, unreal.MaterialExpressionCustom, 160, 1000)
+pins = []
+for n in ("N", "S", "C"):
+    ci = unreal.CustomInput()
+    ci.set_editor_property("input_name", n)
+    pins.append(ci)
+band.set_editor_property("inputs", pins)
+band.set_editor_property("output_type", unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+band.set_editor_property("code", """float3 d = normalize(N);
+float az = saturate(dot(normalize(d.xy + 1e-5), normalize(S.xy + 1e-5)) * 0.5 + 0.5);
+float low = exp(-abs(d.z - 0.02) * 9.0) * smoothstep(-0.08, 0.0, d.z);
+return C.rgb * low * pow(az, 4.0);""")
+mel.connect_material_expressions(v_norm, "", band, "N")
+mel.connect_material_expressions(p_sun, "", band, "S")
+mel.connect_material_expressions(p_warm, "", band, "C")
+glow_all = add_op(m_star, unreal.MaterialExpressionAdd, sky_glow, band, 320, 700)
+st_final = add_op(m_star, unreal.MaterialExpressionAdd, st_m2, glow_all, 420, 160)
 mel.connect_material_property(st_final, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 eal.save_loaded_asset(m_star)
 

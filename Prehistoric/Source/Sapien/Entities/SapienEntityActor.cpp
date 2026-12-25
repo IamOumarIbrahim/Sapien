@@ -1,4 +1,5 @@
 #include "Entities/SapienEntityActor.h"
+#include "World/SapienBiomeWorld.h"
 #include "ProceduralMeshComponent.h"
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienTerrainGen.h"
@@ -120,7 +121,7 @@ namespace
 		Out.V = &G.At(FMath::RoundToInt(u), FMath::RoundToInt(v));
 		if (Out.V->Water > T::NoWater)
 		{
-			Out.WaterZ = Out.V->Water * 100.f;
+			Out.WaterZ = Out.V->Water * 100.f + ASapienBiomeWorld::WaterOffsetCm(Out.V->Water);
 			Out.bWet = Out.WaterZ > Out.Z + 2.f;
 		}
 		return Out;
@@ -696,13 +697,46 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 	}
 
 	Hunger = FMath::Min(1.f, Hunger + DeltaSeconds / 240.f);
-	Thirst = FMath::Min(1.f, Thirst + DeltaSeconds / 300.f);
+	const FSapienClock* Now = ClockOf(GetWorld());
+	const bool bDrought = Now && Now->CurrentEvent == ESapienEvent::Drought;
+	Thirst = FMath::Min(1.f, Thirst + DeltaSeconds / (bDrought ? 100.f : 300.f));
 	AttackCooldown -= DeltaSeconds;
 	SenseTimer -= DeltaSeconds;
 	if (SenseTimer <= 0.f)
 	{
 		SenseTimer = FMath::FRandRange(0.3f, 0.5f);
 		Think();
+	}
+
+	// Rising water: land animals wade, then flee uphill, and drown if they stay under.
+	if (Species->Move == ELocomotion::Land)
+	{
+		const FVector At = GetActorLocation();
+		const float Half = HitBox->GetUnscaledBoxExtent().Z;
+		const float Depth = Ground(FVector2D(At)).Depth();
+		if (Depth > Half)
+		{
+			FVector2D Best(At);
+			float BestZ = Ground(Best).Z;
+			for (int32 k = 0; k < 8; ++k)
+			{
+				const FVector2D P = FVector2D(At) + FVector2D(FMath::Cos(k * PI / 4.f), FMath::Sin(k * PI / 4.f)) * 800.f;
+				if (Ground(P).Z > BestZ) { BestZ = Ground(P).Z; Best = P; }
+			}
+			Goal = FVector(Best, BestZ);
+			if (State != ESapienCreatureState::Flee) Enter(ESapienCreatureState::Flee, 3.f);
+			if (Depth > Half * 2.2f)
+			{
+				// drowning: no attacker, so no alarm call
+				Health = FMath::Max(0.f, Health - MaxHealth * DeltaSeconds / 20.f);
+				if (bHasHealth && Health <= 0.f)
+				{
+					Enter(ESapienCreatureState::Dead, 240.f);
+					HitBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+					return;
+				}
+			}
+		}
 	}
 
 	switch (State)

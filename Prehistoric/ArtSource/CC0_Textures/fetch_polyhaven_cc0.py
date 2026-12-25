@@ -14,6 +14,8 @@ ASSETS = [
     ("aerial_grass_rock", "Temperate_Grass"),
     ("forest_floor",      "Temperate_ForestFloor"),
     ("coast_sand_02",     "Coastal_Sand"),
+    ("brown_mud_02",      "Bank_Mud"),
+    ("gravel_ground_01",  "Bank_Gravel"),
 ]
 
 HEADERS = {"User-Agent": "SapienUE5/1.0"}

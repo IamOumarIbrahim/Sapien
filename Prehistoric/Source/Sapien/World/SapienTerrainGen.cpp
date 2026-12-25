@@ -837,6 +837,29 @@ namespace
 				G.At(i, j).H = Mix(Far, G.At(i, j).H, float(Edge) / Feather);
 			}
 
+		// relax the ground where it meets water, so shorelines curve instead of zig-zagging along the grid
+		for (Grid* Gr : { &G, &O })
+		{
+			for (int It = 0; It < 4; ++It)
+			{
+				std::vector<float> Src(Gr->V.size());
+				for (size_t k = 0; k < Src.size(); ++k) Src[k] = Gr->V[k].H;
+				for (int j = 2; j < Gr->D - 2; ++j)
+					for (int i = 2; i < Gr->W - 2; ++i)
+					{
+						float Level = NoWater;
+						for (int oy = -2; oy <= 2; ++oy)
+							for (int ox = -2; ox <= 2; ++ox) Level = std::max(Level, Gr->At(i + ox, j + oy).Water);
+						const size_t k = size_t(j) * Gr->W + i;
+						if (Level == NoWater || std::fabs(Src[k] - Level) > 1.2f) continue;
+						float Sum = 0.f;
+						for (int oy = -1; oy <= 1; ++oy)
+							for (int ox = -1; ox <= 1; ++ox) Sum += Src[k + oy * Gr->W + ox] * (ox ? 1.f : 2.f) * (oy ? 1.f : 2.f);
+						Gr->At(i, j).H = Sum / 16.f;
+					}
+			}
+		}
+
 		Weights(G);
 		Weights(O);
 		return Wd;

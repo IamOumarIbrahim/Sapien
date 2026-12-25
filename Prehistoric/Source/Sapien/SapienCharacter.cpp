@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SapienCharacter.h"
+#include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Entities/SapienPickupActor.h"
 #include "Entities/SapienCraftingTableActor.h"
 #include "Entities/SapienCampfireActor.h"
@@ -21,6 +22,7 @@
 
 ASapienCharacter::ASapienCharacter()
 {
+	Handle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("GrabHandle"));
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
 	
@@ -83,6 +85,11 @@ void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	}
 	PlayerInputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &ASapienCharacter::PerformAttack);
 	PlayerInputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &ASapienCharacter::PerformHeavyAttack);
+	PlayerInputComponent->BindKey(EKeys::Q, IE_Pressed, this, &ASapienCharacter::ThrowPressed);
+	PlayerInputComponent->BindKey(EKeys::V, IE_Pressed, this, &ASapienCharacter::GrabPressed);
+	PlayerInputComponent->BindKey(EKeys::V, IE_Released, this, &ASapienCharacter::GrabReleased);
+	PlayerInputComponent->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &ASapienCharacter::ReachFurther);
+	PlayerInputComponent->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &ASapienCharacter::ReachCloser);
 	PlayerInputComponent->BindKey(EKeys::E, IE_Pressed, this, &ASapienCharacter::InteractPressed);
 	PlayerInputComponent->BindKey(EKeys::G, IE_Pressed, this, &ASapienCharacter::CraftByHand);
 	PlayerInputComponent->BindKey(EKeys::I, IE_Pressed, this, &ASapienCharacter::ToggleInventory);
@@ -251,6 +258,7 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 
 	UpdateHeldItem();
 	TickWater(DeltaSeconds);
+	TickGrab();
 
 	float Mult = 1.f;
 	const USapienClockSubsystem* ClockSub = nullptr;

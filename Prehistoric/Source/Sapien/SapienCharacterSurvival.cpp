@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienTerrainGen.h"
+#include "World/SapienBiomeWorld.h"
 
 namespace
 {
@@ -22,7 +23,7 @@ namespace
 		const T::Vertex& V = T::Get().Inner.At(I, J);
 		if (OutGroundCm) *OutGroundCm = V.H * 100.f;
 		if (OutSand) *OutSand = V.Sand;
-		return V.Water > T::NoWater ? V.Water * 100.f : -BIG_NUMBER;
+		return V.Water > T::NoWater ? V.Water * 100.f + ASapienBiomeWorld::WaterOffsetCm(V.Water) : -BIG_NUMBER;
 	}
 }
 

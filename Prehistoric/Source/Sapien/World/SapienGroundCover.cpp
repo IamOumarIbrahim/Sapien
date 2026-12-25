@@ -78,7 +78,7 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 	};
 
 	// Jittered grid: one candidate per 0.55 m square (wider clumps fill seamlessly at lower overdraw).
-	constexpr int32 Side = 22;
+	constexpr int32 Side = 24;
 	const float Spacing = CellCm / Side;
 	for (int32 j = 0; j < Side; ++j)
 	{
@@ -114,10 +114,20 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 				Ground = Kind < 0.04f ? EGround::Stones : (Flower > 0.22f && Kind < 0.3f ? EGround::Flowers : EGround::Meadow);
 			}
 
+			// Stands of long and short, thick and thin grass, each a few metres across.
+			const float Sward = FMath::PerlinNoise2D(FVector2D(X - 4100.f, Y + 8800.f) / 1400.f);
+			const float Thick = FMath::PerlinNoise2D(FVector2D(X + 1300.f, Y + 2700.f) / 750.f);
+			float Tall = 1.f, Wide = 1.f;
+			if (Ground == EGround::Meadow || Ground == EGround::Dry)
+			{
+				if (Thick < -0.18f && Kind > 0.35f) continue; // thin, nearly bare
+				if (Sward > 0.15f) { Tall = 1.35f + Size * 0.5f; Wide = 0.85f; }       // long
+				else if (Sward < -0.15f) { Tall = 0.45f + Size * 0.2f; Wide = 1.1f; }  // short turf
+			}
 			const int32 k = Pick(Ground);
 			const float Scale = FMath::Lerp(Cover[k].ScaleMin, Cover[k].ScaleMax, Size);
 			const FVector ClumpScale = (Ground == EGround::Meadow || Ground == EGround::Dry)
-				? FVector(Scale * 1.22f, Scale * 1.22f, Scale * 0.90f)
+				? FVector(Scale * 1.22f * Wide, Scale * 1.22f * Wide, Scale * 0.90f * Tall)
 				: FVector(Scale);
 			// Sit on the same triangle the terrain mesh draws, slightly sunk so roots never float.
 			const float Hcm = 100.f * (fy > fx ? H00 + (H11 - H01) * fx + (H01 - H00) * fy : H00 + (H10 - H00) * fx + (H11 - H10) * fy);

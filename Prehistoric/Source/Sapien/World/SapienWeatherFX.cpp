@@ -342,7 +342,11 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 	// ------------------------------------------------------------ water level
 	const float WantWater = Event == ESapienEvent::Flood ? 130.f : Event == ESapienEvent::Drought ? -45.f : 0.f;
 	WaterOffset = FMath::FInterpConstantTo(WaterOffset, WantWater, DeltaSeconds, 8.f);
-	for (TActorIterator<ASapienBiomeWorld> It(World); It; ++It) It->SetWaterOffset(WaterOffset);
+	for (TActorIterator<ASapienBiomeWorld> It(World); It; ++It) {
+		// two tides a day, strongest at full moon
+		const float Tide = 3.f * Clock.GetTideLevel() * FMath::Sin(static_cast<float>(Clock.GetDayFraction()) * 4.f * PI);
+		It->SetWaterOffset(WaterOffset, Tide);
+	}
 
 	// ------------------------------------------------------------ haze and fog
 	float Density = 0.05f;

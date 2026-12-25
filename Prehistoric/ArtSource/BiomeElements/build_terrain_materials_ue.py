@@ -61,8 +61,8 @@ class Graph:
 
 
 LAYERS = ["Temperate_Grass", "Temperate_ForestFloor", "Coastal_Sand",
-          "Highland_Rock", "Highland_VolcanicAsh", "Highland_Snow"]
-SHORT = ["Grass", "Floor", "Sand", "Rock", "Ash", "Snow"]
+          "Highland_Rock", "Highland_VolcanicAsh", "Highland_Snow", "Bank_Mud", "Bank_Gravel"]
+SHORT = ["Grass", "Floor", "Sand", "Rock", "Ash", "Snow", "Mud", "Gravel"]
 
 # Shared HLSL: layer weights with noisy, height-like break-up so borders are never straight ramps.
 WEIGHTS = """
@@ -76,7 +76,37 @@ float wSand = SHARP(UV1.x), wFloor = SHARP(UV1.y), wIce = saturate(UV2.x), wDes 
 // falling snow settles on flat ground first, in patches
 float cover = saturate((Cover*1.35 - 0.35*nB) * smoothstep(0.55, 0.9, N.z) * 1.4);
 float wet = max(wWet, Wetness*0.8);
+// banks: mud and gravel share the waterside in patches; gravel and mud patches also break up open ground
+float nG = Texture2DSampleGrad(NoiseTex, View.MaterialTextureBilinearWrapedSampler, wp/13.0, ddx(wp/13.0), ddy(wp/13.0)).r;
+float nH = Texture2DSampleGrad(NoiseTex, View.MaterialTextureBilinearWrapedSampler, wp/47.0, ddx(wp/47.0), ddy(wp/47.0)).g;
+float open = (1.0 - wRock) * (1.0 - wSnow) * (1.0 - wSand) * (1.0 - wAsh) * (1.0 - wIce);
+float bank = smoothstep(0.08, 0.55, wWet + brk*0.5);
+float flatG = smoothstep(0.93, 0.99, N.z);
+float wMud = saturate(max(bank * smoothstep(0.42, 0.56, nG), flatG * smoothstep(0.66, 0.76, nH + brk*0.15) * 0.85)) * open;
+float wGrav = saturate(max(bank * (1.0 - smoothstep(0.42, 0.56, nG)), smoothstep(0.68, 0.78, nG*0.5 + (1.0-nH)*0.5 + brk*0.2) * 0.9)) * open;
 """
+
+
+def import_bank_textures():
+    src = unreal.Paths.project_dir() + "ArtSource/CC0_Textures"
+    for name in ("Bank_Mud", "Bank_Gravel"):
+        for suffix in ("Diff", "Norm", "Rough"):
+            asset = f"T_{name}_{suffix}"
+            if eal.does_asset_exist(f"{TEX_DIR}/{asset}"):
+                continue
+            task = unreal.AssetImportTask()
+            task.filename = f"{src}/{asset}.jpg"
+            task.destination_path, task.destination_name = TEX_DIR, asset
+            task.automated, task.save = True, True
+            at.import_asset_tasks([task])
+            tex = eal.load_asset(f"{TEX_DIR}/{asset}")
+            if suffix == "Norm":
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+                tex.set_editor_property("srgb", False)
+            elif suffix == "Rough":
+                tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+                tex.set_editor_property("srgb", False)
+            eal.save_loaded_asset(tex)
 
 
 def build_terrain():
@@ -129,6 +159,8 @@ float3 c = MUTE(ALB(GrassDiff), 0.80) * lerp(float3(0.58, 0.90, 0.60), float3(0.
 c = lerp(c, dot(c, float3(0.3,0.59,0.11)) * float3(1.55, 1.2, 0.65), Drought*0.8);
 // leaf litter: earthy brown, mottled with grass showing through
 if (wFloor > 0.01) c = lerp(c, MUTE(ALB(FloorDiff), 0.42) * float3(0.56, 0.58, 0.52), wFloor * lerp(0.35, 0.85, nB));
+if (wGrav > 0.01) c = lerp(c, ALB(GravelDiff) * 0.85, wGrav);
+if (wMud > 0.01) c = lerp(c, ALB(MudDiff) * 0.8, wMud);
 if (wSand > 0.01) c = lerp(c, MUTE(ALB(SandDiff), 0.85) * float3(1.02, 0.98, 0.90), wSand);
 c = lerp(c, c * lerp(float3(1.18, 0.80, 0.55), float3(1.05, 0.70, 0.50), nA), wDes * max(wSand, 0.6));
 if (wAsh > 0.01) c = lerp(c, ALB(AshDiff) * float3(0.55, 0.52, 0.52), wAsh);
@@ -167,7 +199,7 @@ float2 tz = 0, tx = 0, ty = 0;
   tz = lerp(tz, NRM(tex, pn.xy, dx.xy, dy.xy).xy, w); \\
   if (bl.x > 0.01) tx = lerp(tx, NRM(tex, pn.yz, dx.yz, dy.yz).xy, w); \\
   if (bl.y > 0.01) ty = lerp(ty, NRM(tex, pn.xz, dx.xz, dy.xz).xy, w); }
-ADD(GrassNorm, 1.0) ADD(FloorNorm, wFloor) ADD(SandNorm, wSand) ADD(AshNorm, wAsh) ADD(RockNorm, wRock) ADD(SnowNorm, wSnow)
+ADD(GrassNorm, 1.0) ADD(FloorNorm, wFloor) ADD(SandNorm, wSand) ADD(AshNorm, wAsh) ADD(RockNorm, wRock) ADD(SnowNorm, wSnow) ADD(GravelNorm, wGrav) ADD(MudNorm, wMud)
 float k = lerp(1.0, 1.5, wRock) * lerp(1.0, 0.35, wIce);
 tz *= k; tx *= k; ty *= k;
 // large-scale rock relief on cliffs
@@ -185,7 +217,9 @@ r = lerp(r, RGH(FloorRough), wFloor);
 r = lerp(r, RGH(SandRough), wSand);
 r = lerp(r, RGH(AshRough), wAsh);
 r = lerp(r, RGH(RockRough), wRock);
+r = lerp(r, RGH(GravelRough), wGrav);
 r = max(r, 0.7);
+r = lerp(r, RGH(MudRough) * 0.6, wMud);
 r = lerp(r, 0.55, wSnow);
 r = lerp(r, 0.22, wIce);
 r = lerp(r, 0.55, cover);
@@ -214,24 +248,45 @@ def build_water():
     wpos = g.node(unreal.MaterialExpressionWorldPosition)
     vc = g.node(unreal.MaterialExpressionVertexColor)
     time = g.node(unreal.MaterialExpressionTime)
-    nrm = g.texobj("T_Coastal_Sand_Norm", normal=True)
-    inputs = [("P", wpos, ""), ("VC", vc, ""), ("T", time, ""), ("Nrm", nrm, "")]
-    color = g.custom("""
+    inputs = [("P", wpos, ""), ("VC", vc, ""), ("T", time, "")]
+    # Smooth analytic ripples (gradient noise with exact derivatives), carried along by the river flow
+    # in two cross-fading phases. No texture, so there is no grain and no tiling.
+    waves = """
+struct FW {
+  static float2 H(float2 i) { float3 q = frac(i.xyx * float3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return frac((q.xx + q.yz) * q.zy) * 2.0 - 1.0; }
+  static float2 D(float2 p) {
+    float2 i = floor(p), f = frac(p);
+    float2 u = f*f*f*(f*(f*6.0-15.0)+10.0), du = 30.0*f*f*(f*(f-2.0)+1.0);
+    float2 ga = H(i), gb = H(i+float2(1,0)), gc = H(i+float2(0,1)), gd = H(i+float2(1,1));
+    float a = dot(ga, f), b = dot(gb, f-float2(1,0)), c = dot(gc, f-float2(0,1)), d = dot(gd, f-float2(1,1));
+    return ga + u.x*(gb-ga) + u.y*(gc-ga) + u.x*u.y*(ga-gb-gc+gd) + du * (u.yx*(a-b-c+d) + float2(b,c) - a);
+  }
+};
 float2 p = P.xy * 0.01;
-float n = Texture2DSample(Nrm, View.MaterialTextureBilinearWrapedSampler, float2(p.x*0.35, p.y*0.35 + P.z*0.004) + T*float2(0.05, 0.5)).x;
-float foam = saturate(VC.r*1.6) * saturate(0.55 + (n - 0.5)*2.5);
-// the water itself has no surface colour: only foam does
+// falls are steep: no drifting ripples there, the offsets would smear into stripes
+float2 flow = (VC.gb * 2.0 - 1.0) * saturate(1.0 - VC.r*4.0);
+float2 s = 0;
+for (int k = 0; k < 2; ++k) {
+  float ph = frac(T*0.25 + k*0.5), w = 1.0 - abs(ph*2.0 - 1.0);
+  float2 q = p - flow * (ph - 0.5) * 4.8 + k*17.3;
+  // fine ripples fade with distance so far water stays calm instead of sparkling
+  float px = length(fwidth(p));
+  s += w * 0.030 * FW::D(q/2.9 + T*float2(0.09, 0.05));
+  s += w * 0.022 * FW::D(q/1.13 - T*float2(0.11, 0.17)) * saturate(1.0 - px*1.6);
+  s += w * 0.012 * FW::D(q/0.43 + T*float2(-0.31, 0.23)) * saturate(1.0 - px*4.0);
+  s += 0.5 * 0.014 * FW::D(p/9.7 + T*float2(0.05, -0.04));
+}
+s *= (1.0 + length(flow)*0.8) * (1.0 - 0.7*saturate(VC.r*3.0));
+"""
+    color = g.custom(waves + """
+// falling water: long soft streaks that run downward
+float2 fall = float2((p.x + p.y)*2.3, P.z*0.01*0.55 + T*3.2);
+float n = VC.r > 0.02 ? FW::D(fall).x + 0.5*FW::D(fall*float2(2.7, 1.9)).y : FW::D(p*1.7 - flow*T*1.5).x;
+float foam = saturate(VC.r*1.6) * saturate(0.65 + n*0.45);
 return lerp(float3(0.004, 0.006, 0.006), float3(0.75, 0.80, 0.82), foam);
 """, inputs, 3)
-    normal = g.custom("""
-float2 p = P.xy * 0.01;
-SamplerState S = View.MaterialTextureBilinearWrapedSampler;
-float2 a = UnpackNormalMap(Texture2DSample(Nrm, S, p/9.0 + T*float2(0.035, 0.012))).xy;
-float2 b = UnpackNormalMap(Texture2DSample(Nrm, S, p/3.7 - T*float2(0.021, 0.047))).xy;
-float2 s = (a*0.10 + b*0.07) * (1.0 + VC.r*4.0);
-return normalize(float3(s, 1.0));
-""", inputs, 3)
-    rough = g.custom("return lerp(0.09, 0.6, saturate(VC.r*1.5));", [("VC", vc, "")], 1)
+    normal = g.custom(waves + "return normalize(float3(-s, 1.0));", inputs, 3)
+    rough = g.custom("return lerp(0.035, 0.6, saturate(VC.r*1.5));", [("VC", vc, "")], 1)
     mel.connect_material_property(color, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
@@ -254,6 +309,7 @@ def enable_instancing_on_props():
             eal.save_loaded_asset(asset)
 
 
+import_bank_textures()
 build_terrain()
 build_water()
 enable_instancing_on_props()

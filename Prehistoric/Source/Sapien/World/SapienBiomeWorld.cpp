@@ -57,12 +57,15 @@ void ASapienBiomeWorld::BuildWorld()
 	ScatterProps();
 }
 
-void ASapienBiomeWorld::SetWaterOffset(float Cm)
+float ASapienBiomeWorld::InlandOffsetCm = 0.f;
+float ASapienBiomeWorld::SeaOffsetCm = 0.f;
+
+void ASapienBiomeWorld::SetWaterOffset(float Cm, float TideCm)
 {
-	if (WaterMesh)
-	{
-		WaterMesh->SetRelativeLocation(FVector(0.f, 0.f, Cm));
-	}
+	InlandOffsetCm = Cm;
+	SeaOffsetCm = Cm + TideCm;
+	if (WaterMesh) WaterMesh->SetRelativeLocation(FVector(0.f, 0.f, InlandOffsetCm));
+	if (SeaMesh) SeaMesh->SetRelativeLocation(FVector(0.f, 0.f, SeaOffsetCm));
 }
 
 float ASapienBiomeWorld::GetTerrainHeightAt(float WorldX, float WorldY) const
@@ -178,20 +181,52 @@ void ASapienBiomeWorld::BuildProceduralTerrainChunks(USceneComponent* Root)
 // so water can never float or run uphill. Vertex colour: R = foam (steep water), G = depth.
 void ASapienBiomeWorld::BuildWaterSurfaces(USceneComponent* Root)
 {
-	UProceduralMeshComponent* Water = NewObject<UProceduralMeshComponent>(this, TEXT("WaterSurfaces"));
-	Water->SetupAttachment(Root);
-	Water->RegisterComponent();
-	WaterMesh = Water;
-	Water->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Water->SetCastShadow(false);
-
-	TArray<FVector> Verts, Normals;
-	TArray<int32> Tris;
-	TArray<FVector2D> UVs;
-	TArray<FLinearColor> Colors;
+	struct FSheet { TArray<FVector> Verts, Normals; TArray<int32> Tris; TArray<FVector2D> UVs; TArray<FLinearColor> Colors; };
+	FSheet Sheets[2]; // 0 inland, 1 sea
 
 	auto AddGrid = [&](const T::Grid& G, bool bSkipInner)
 	{
+		// Grow the sheet three cells past the wet area. The real shoreline is then where the smooth
+		// water plane meets the ground, not the edge of a grid cell (which drew diamonds and stairs).
+		TArray<float> Level;
+		Level.SetNum(G.W * G.D);
+		for (int32 k = 0; k < Level.Num(); ++k) Level[k] = G.V[k].Water;
+		for (int32 Pass = 0; Pass < 3; ++Pass)
+		{
+			const TArray<float> Src = Level;
+			for (int32 j = 1; j < G.D - 1; ++j)
+			{
+				for (int32 i = 1; i < G.W - 1; ++i)
+				{
+					const int32 k = j * G.W + i;
+					if (Src[k] > T::NoWater) continue;
+					float Sum = 0.f; int32 N = 0;
+					for (int32 n : { k - 1, k + 1, k - G.W, k + G.W, k - G.W - 1, k - G.W + 1, k + G.W - 1, k + G.W + 1 })
+					{
+						if (Src[n] > T::NoWater) { Sum += Src[n]; ++N; }
+					}
+					if (N) Level[k] = Sum / N;
+				}
+			}
+		}
+		// downhill direction of the surface, for the ripples to drift along
+		auto Flow = [&](int32 i, int32 j)
+		{
+			const float Here = Level[j * G.W + i];
+			auto At = [&](int32 x, int32 y)
+			{
+				const float L = Level[FMath::Clamp(y, 0, G.D - 1) * G.W + FMath::Clamp(x, 0, G.W - 1)];
+				return L > T::NoWater ? L : Here;
+			};
+			const FVector2D F(At(i - 4, j) - At(i + 4, j), At(i, j - 4) - At(i, j + 4));
+			return F.GetSafeNormal() * FMath::Min(1.0, F.Size() / (8.0 * G.Cell) * 60.0);
+		};
+		// A dry corner lower than the water is behind a bank or past a lip: tuck it under the ground.
+		auto Height = [&](int32 k)
+		{
+			return G.V[k].Water > T::NoWater ? Level[k] : FMath::Min(Level[k], G.V[k].H - 0.08f);
+		};
+
 		for (int32 j = 0; j < G.D - 1; ++j)
 		{
 			for (int32 i = 0; i < G.W - 1; ++i)
@@ -201,43 +236,47 @@ void ASapienBiomeWorld::BuildWaterSurfaces(USceneComponent* Root)
 				{
 					continue;
 				}
-				const T::Vertex* C[4] = { &G.At(i, j), &G.At(i + 1, j), &G.At(i, j + 1), &G.At(i + 1, j + 1) };
-				float Sum = 0.f, Lo = BIG_NUMBER, Hi = -BIG_NUMBER;
-				int32 Wet = 0;
-				for (const T::Vertex* V : C)
-				{
-					if (V->Water > T::NoWater)
-					{
-						Sum += V->Water; Lo = FMath::Min(Lo, V->Water); Hi = FMath::Max(Hi, V->Water); ++Wet;
-					}
-				}
-				if (!Wet)
+				const int32 C[4] = { j * G.W + i, j * G.W + i + 1, (j + 1) * G.W + i, (j + 1) * G.W + i + 1 };
+				if (Level[C[0]] <= T::NoWater || Level[C[1]] <= T::NoWater || Level[C[2]] <= T::NoWater || Level[C[3]] <= T::NoWater)
 				{
 					continue;
 				}
-				const float Mean = Sum / Wet;
-				const float Foam = FMath::Clamp((Hi - Lo) / G.Cell * 2.5f - 0.05f, 0.f, 1.f);
-				const int32 Base = Verts.Num();
-				for (int32 k = 0; k < 4; ++k)
+				float Lo = BIG_NUMBER, Hi = -BIG_NUMBER;
+				for (int32 k : C)
 				{
-					const float Level = C[k]->Water > T::NoWater ? C[k]->Water : Mean;
-					const float Px = X + (k & 1) * G.Cell, Py = Y + (k >> 1) * G.Cell;
-					Verts.Add(FVector(Px, Py, Level) * 100.f);
-					Normals.Add(FVector::UpVector);
-					UVs.Add(FVector2D(Px, Py) / 8.f);
-					Colors.Add(FLinearColor(Foam, FMath::Clamp((Level - C[k]->H) / 2.5f, 0.f, 1.f), 0.f, 1.f));
+					if (G.V[k].Water > T::NoWater) { Lo = FMath::Min(Lo, Level[k]); Hi = FMath::Max(Hi, Level[k]); }
 				}
-				Tris.Append({ Base, Base + 2, Base + 3, Base, Base + 3, Base + 1 });
+				const float Foam = Hi > Lo ? FMath::Clamp((Hi - Lo) / G.Cell * 2.5f - 0.05f, 0.f, 1.f) : 0.f;
+				FSheet& S = Sheets[FMath::Abs(Level[C[0]]) < 0.05f && FMath::Abs(Level[C[3]]) < 0.05f ? 1 : 0];
+				const int32 Base = S.Verts.Num();
+				for (int32 c = 0; c < 4; ++c)
+				{
+					const int32 ci = i + (c & 1), cj = j + (c >> 1);
+					const float Px = X + (c & 1) * G.Cell, Py = Y + (c >> 1) * G.Cell;
+					const FVector2D F = Flow(ci, cj);
+					S.Verts.Add(FVector(Px, Py, Height(C[c])) * 100.f);
+					S.Normals.Add(FVector::UpVector);
+					S.UVs.Add(FVector2D(Px, Py) / 8.f);
+					S.Colors.Add(FLinearColor(Foam, F.X * 0.5f + 0.5f, F.Y * 0.5f + 0.5f, 1.f));
+				}
+				S.Tris.Append({ Base, Base + 2, Base + 3, Base, Base + 3, Base + 1 });
 			}
 		}
 	};
 	AddGrid(T::Get().Inner, false);
 	AddGrid(T::Get().Outer, true);
 
-	Water->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UVs, Colors, TArray<FProcMeshTangent>(), false);
-	if (WaterMaterial)
+	for (int32 n = 0; n < 2; ++n)
 	{
-		Water->SetMaterial(0, WaterMaterial);
+		UProceduralMeshComponent* Water = NewObject<UProceduralMeshComponent>(this, n ? TEXT("SeaSurface") : TEXT("WaterSurfaces"));
+		Water->SetupAttachment(Root);
+		Water->RegisterComponent();
+		(n ? SeaMesh : WaterMesh) = Water;
+		Water->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Water->SetCastShadow(false);
+		Water->CreateMeshSection_LinearColor(0, Sheets[n].Verts, Sheets[n].Tris, Sheets[n].Normals, Sheets[n].UVs,
+			Sheets[n].Colors, TArray<FProcMeshTangent>(), false);
+		if (WaterMaterial) Water->SetMaterial(0, WaterMaterial);
 	}
 }
 
@@ -529,11 +568,83 @@ void ASapienBiomeWorld::ScatterProps()
 				}
 				// Scanned variants sit metres from their pivot: stand the mesh itself on the sampled spot.
 				const FVector Off = Sp.bTree ? FVector::ZeroVector : Box.GetCenter() * FVector(1.f, 1.f, 0.f);
+				// Long pieces (logs, driftwood, branches) follow the ground along their whole length:
+				// tilt to the two ends, then lower until no sample is left in the air.
+				const FVector Size = Box.GetSize() * Scale;
+				if (!Sp.bTree && FMath::Max(Size.X, Size.Y) > 2.f * FMath::Min(Size.X, Size.Y))
+				{
+					const FQuat Turn(FVector::UpVector, Rng.FRandRange(0.f, 2.f * PI));
+					const FVector Axis = Turn.RotateVector(Size.X > Size.Y ? FVector::ForwardVector : FVector::RightVector);
+					const float Half = 0.45f * FMath::Max(Size.X, Size.Y);
+					auto Gz = [&](float t) { return GetTerrainHeightAt(X + Axis.X * Half * t, Y + Axis.Y * Half * t); };
+					const float Z0 = Gz(-1.f), Z1 = Gz(1.f);
+					const FVector Chord(Axis.X * Half * 2.f, Axis.Y * Half * 2.f, Z1 - Z0);
+					Rot = FQuat::FindBetweenNormals(Axis, Chord.GetSafeNormal()) * Turn;
+					float Gap = 0.f;
+					for (float t = -1.f; t <= 1.f; t += 0.25f)
+					{
+						Gap = FMath::Max(Gap, FMath::Lerp(Z0, Z1, t * 0.5f + 0.5f) - Gz(t));
+					}
+					const float Sink = FMath::Max(0.18f, Sp.SinkFraction) * Size.Z;
+					const FVector Bottom(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+					Placed.Emplace(Rot, FVector(X, Y, (Z0 + Z1) * 0.5f - Gap - Sink) - Rot.RotateVector(Bottom * Scale), Scale);
+					continue;
+				}
 				Placed.Emplace(Rot, FVector(X, Y, Z) - Rot.RotateVector(Off * Scale), Scale);
 			}
 			ISM->AddInstances(Placed, false, true);
 		}
 	}
+	// Settle the trees into the forest floor: roots, mossy stones, rotting wood and ferns gather at their feet.
+	{
+		struct FFoot { const TCHAR* Name; float Chance, MinCm, MaxCm, Near, Far, Sink; };
+		static const FFoot Feet[] = {
+			{ TEXT("Roots_0"),     0.16f, 110.f, 220.f,  20.f,  60.f, 0.45f },
+			{ TEXT("MossyW_0"),    0.07f,  60.f, 170.f, 110.f, 240.f, 0.42f },
+			{ TEXT("MossyW_2"),    0.07f,  60.f, 150.f,  90.f, 220.f, 0.42f },
+			{ TEXT("Stump_0"),     0.04f,  90.f, 170.f, 200.f, 380.f, 0.25f },
+			{ TEXT("Branch_0"),    0.14f,  70.f, 150.f,  60.f, 260.f, 0.20f },
+			{ TEXT("Fern_0"),      0.22f,  60.f, 130.f,  60.f, 220.f, 0.10f },
+			{ TEXT("Fern_2"),      0.22f,  60.f, 130.f,  60.f, 220.f, 0.10f },
+			{ TEXT("Pebbles_0"),   0.12f,  30.f,  70.f,  60.f, 200.f, 0.35f },
+		};
+		FRandomStream Foot(77113);
+		TArray<FVector> Trees;
+		for (const FScatterSpec& Sp : Specs)
+		{
+			if (!Sp.bTree || !Sp.bCollide) continue;
+			if (UInstancedStaticMeshComponent* ISM = ByName.FindRef(FString::Printf(TEXT("%s_0"), Sp.Group)))
+			{
+				for (int32 i = 0; i < ISM->GetInstanceCount(); ++i)
+				{
+					FTransform At;
+					ISM->GetInstanceTransform(i, At, false);
+					Trees.Add(At.GetLocation());
+				}
+			}
+		}
+		for (const FFoot& F : Feet)
+		{
+			UInstancedStaticMeshComponent* ISM = ByName.FindRef(F.Name);
+			if (!ISM) continue;
+			const FBox Box = ISM->GetStaticMesh()->GetBoundingBox();
+			const FVector Bottom(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+			TArray<FTransform> Placed;
+			for (const FVector& Tree : Trees)
+			{
+				if (Foot.FRand() > F.Chance) continue;
+				const float Angle = Foot.FRandRange(0.f, 2.f * PI), Dist = Foot.FRandRange(F.Near, F.Far);
+				const float X = Tree.X + FMath::Cos(Angle) * Dist, Y = Tree.Y + FMath::Sin(Angle) * Dist;
+				if (SampleAt(X, Y).Water > T::NoWater) continue;
+				const float S = Foot.FRandRange(F.MinCm, F.MaxCm) / Box.GetSize().GetMax();
+				const FQuat Rot = FQuat::FindBetweenNormals(FVector::UpVector, NormalAt(X, Y)) * FQuat(FVector::UpVector, Foot.FRandRange(0.f, 2.f * PI));
+				const float Z = GetTerrainHeightAt(X, Y) - F.Sink * Box.GetSize().Z * S;
+				Placed.Emplace(Rot, FVector(X, Y, Z) - Rot.RotateVector(Bottom * S), FVector(S));
+			}
+			ISM->AddInstances(Placed, false, true);
+		}
+	}
+
 	// Hand-placed hero rocks: a rock shelter under the waterfall escarpment and sea stacks off the headland.
 	auto AddHero = [this, &ByName](float Xm, float Ym, float LiftM, FVector SizeM, FRotator Rot)
 	{

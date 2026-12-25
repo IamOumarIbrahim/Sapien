@@ -360,11 +360,9 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		}
 	}
 
-	// Virtual shadow maps are cached only while the light stands still. Turning the lights in small steps
-	// (about every 0.6 s) instead of every frame lets shadows be reused between steps.
-	const float StepCos = FMath::Cos(FMath::DegreesToRadians(0.25f));
-	if ((CurrentSunDir | ShadowSunDir) < StepCos) ShadowSunDir = CurrentSunDir;
-	if ((CurrentMoonDir | ShadowMoonDir) < StepCos) ShadowMoonDir = CurrentMoonDir;
+	// Turn the lights every frame. Stepping them saved shadow cache work but made every shadow jump.
+	ShadowSunDir = CurrentSunDir;
+	ShadowMoonDir = CurrentMoonDir;
 
 	// 4. SUN DISC + DIRECTIONAL LIGHT (single disc, 0.000 deg offset, zero totality leak!)
 	const float WeatherDim = Clock.BlocksDirectSun() ? 0.45f : 1.0f;
@@ -425,6 +423,13 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	// Twilight factor peaks cleanly during Civil/Nautical Twilight (Sun between -14 deg and +2 deg -> 18:36 Blue Hour & 04:45 Dawn!)
 	const float TwilightFactor = FMath::SmoothStep(-0.26f, -0.09f, SunElev) * (1.f - FMath::SmoothStep(-0.01f, 0.10f, SunElev));
 
+	if (StarMID)
+	{
+		const float Dusk = FMath::SmoothStep(-0.20f, -0.02f, SunElev) * (1.f - FMath::SmoothStep(0.05f, 0.32f, SunElev));
+		const float Clear = Clock.BlocksDirectSun() ? 0.25f : 1.f;
+		StarMID->SetVectorParameterValue(TEXT("SunDirWorld"), FLinearColor(CurrentSunDir.X, CurrentSunDir.Y, CurrentSunDir.Z, 0.f));
+		StarMID->SetVectorParameterValue(TEXT("SunGlowColor"), FLinearColor(0.85f, 0.34f, 0.09f) * (Dusk * Clear));
+	}
 	if (StarMID)
 	{
 		const float NightStars = 1.f - FMath::SmoothStep(-0.22f, -0.01f, SunElev);

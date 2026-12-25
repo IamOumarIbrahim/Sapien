@@ -163,6 +163,17 @@ public:
 	void ToggleFlyMode() { SetFlyMode(!bFlyMode); }
 	bool IsFlyModeEnabled() const { return bFlyMode; }
 
+	/** Q: throws the selected stick or flint. */
+	void ThrowPressed();
+	/** V (held): takes hold of a loose object, log or stone to drag, push or pull it. */
+	void GrabPressed();
+	void GrabReleased();
+	void ReachFurther() { GrabDistance = FMath::Min(GrabDistance + 30.f, 350.f); }
+	void ReachCloser() { GrabDistance = FMath::Max(GrabDistance - 30.f, 90.f); }
+	void TickGrab();
+	UPROPERTY() TObjectPtr<class UPhysicsHandleComponent> Handle;
+	float GrabDistance = 180.f;
+
 	void PerformAttack();
 	void PerformHeavyAttack();
 	void InteractPressed();
