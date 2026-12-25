@@ -4,6 +4,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "World/SapienClock.h"
 #include "World/SapienBiomeWorld.h"
+#include "World/SapienCelestialSky.h"
 #include "Engine/World.h"
 #include "SapienClockSubsystem.generated.h"
 
@@ -20,6 +21,7 @@ public:
 	{
 		Super::OnWorldBeginPlay(InWorld);
 		InWorld.SpawnActor<ASapienBiomeWorld>(FVector::ZeroVector, FRotator::ZeroRotator);
+		InWorld.SpawnActor<ASapienCelestialSky>(FVector::ZeroVector, FRotator::ZeroRotator);
 	}
 
 	virtual void Tick(float DeltaTime) override

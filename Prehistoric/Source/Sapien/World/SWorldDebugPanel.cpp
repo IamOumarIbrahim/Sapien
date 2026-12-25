@@ -1,6 +1,8 @@
 #include "World/SWorldDebugPanel.h"
 #include "World/SapienClockSubsystem.h"
+#include "World/SapienBiomeWorld.h"
 #include "SapienCharacter.h"
+#include "EngineUtils.h"
 #include "Entities/SapienEntityActor.h"
 #include "Entities/SapienPickupActor.h"
 #include "Entities/SapienCraftingTableActor.h"
@@ -248,6 +250,60 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		];
 	}
 
+	TSharedRef<SHorizontalBox> FlyRow = SNew(SHorizontalBox);
+	FlyRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false)
+		.Text_Lambda([this]()
+		{
+			if (const USapienClockSubsystem* Owner = Subsystem.Get())
+				if (const UWorld* World = Owner->GetWorld())
+					if (const APlayerController* PC = World->GetFirstPlayerController())
+						if (const ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+							return FText::FromString(Char->IsFlyModeEnabled()
+								? TEXT("Fly Mode: ON [F] (Space=Up, Ctrl=Down, Shift=Fast)")
+								: TEXT("Fly Mode: OFF [F]"));
+			return FText::FromString(TEXT("Fly Mode: OFF [F]"));
+		})
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (UWorld* World = Owner->GetWorld())
+					if (APlayerController* PC = World->GetFirstPlayerController())
+						if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+							Char->ToggleFlyMode();
+			return FReply::Handled();
+		})
+	];
+	auto AddBiomeTeleportBtn = [&](const TCHAR* Label, float TargetX, float TargetY)
+	{
+		FlyRow->AddSlot().AutoWidth().Padding(2)
+		[
+			SNew(SButton).IsFocusable(false).Text(FText::FromString(Label))
+			.OnClicked_Lambda([this, TargetX, TargetY]()
+			{
+				if (USapienClockSubsystem* Owner = Subsystem.Get())
+					if (UWorld* World = Owner->GetWorld())
+						if (APlayerController* PC = World->GetFirstPlayerController())
+							if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+							{
+								float Z = 2500.f;
+								TActorIterator<ASapienBiomeWorld> It(World);
+								if (It)
+								{
+									Z = It->GetTerrainHeightAt(TargetX, TargetY) + 1200.f;
+								}
+								Char->SetFlyMode(true);
+								Char->SetActorLocation(FVector(TargetX, TargetY, Z), false, nullptr, ETeleportType::TeleportPhysics);
+							}
+				return FReply::Handled();
+			})
+		];
+	};
+	AddBiomeTeleportBtn(TEXT("TP Highland"),  -38000.f, 0.f);
+	AddBiomeTeleportBtn(TEXT("TP Temperate"),      0.f, 0.f);
+	AddBiomeTeleportBtn(TEXT("TP Coastal"),    38000.f, 0.f);
+
 	ChildSlot
 	.HAlign(HAlign_Left)
 	.VAlign(VAlign_Top)
@@ -257,6 +313,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		.Padding(8)
 		[
 			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[ FlyRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ WeatherRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ MoonRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ TimeRow ]
@@ -309,6 +366,8 @@ FText SWorldDebugPanel::GetReadout() const
 	int32 ActiveSlotNum = 1;
 	FString ActiveItemText = TEXT("None");
 	bool bCrouched = false;
+	bool bFlying = false;
+	FVector PlayerLoc = FVector::ZeroVector;
 	if (const UWorld* World = Owner->GetWorld())
 		if (const APlayerController* PC = World->GetFirstPlayerController())
 			if (const ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
@@ -331,9 +390,12 @@ FText SWorldDebugPanel::GetReadout() const
 					ActiveItemText = Char->InventoryItems[Idx];
 				}
 				bCrouched = Char->bIsCrouched;
+				bFlying = Char->IsFlyModeEnabled();
+				PlayerLoc = Char->GetActorLocation();
 			}
 	return FText::FromString(FString::Printf(
-		TEXT("hour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\ncrouched: %s\nhealth: %.1f / 100\nfood: %.1f / 100\nthirst: %.1f / 100\nfatigue: %.1f / 100\nstamina: %.1f / 100\noxygen: %.1f / 100\nhygiene: %.1f / 100\ngut: %.1f / 100\nsanity: %.1f / 100\nbody_temp: %.1f C\ninv_slots: %d / 25\nactive_item: Slot %d (%s)\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
+		TEXT("fly_mode: %s | pos: (%.0f, %.0f, %.0f)\nhour: %.1f (%s)\nseason: %s\nweather: %s\nmoon: %s\ndifficulty: %s (x%.1f)\nevent: %s\ncrouched: %s\nhealth: %.1f / 100\nfood: %.1f / 100\nthirst: %.1f / 100\nfatigue: %.1f / 100\nstamina: %.1f / 100\noxygen: %.1f / 100\nhygiene: %.1f / 100\ngut: %.1f / 100\nsanity: %.1f / 100\nbody_temp: %.1f C\ninv_slots: %d / 25\nactive_item: Slot %d (%s)\nvisibility: %g\ntemp: %g\nsky_light: %g\ntide: %g"),
+		bFlying ? TEXT("ON") : TEXT("OFF"), PlayerLoc.X, PlayerLoc.Y, PlayerLoc.Z,
 		Clock.GetGameHour(), Clock.IsDay() ? TEXT("day") : TEXT("night"),
 		*StaticEnum<ESapienSeason>()->GetDisplayValueAsText(Clock.GetSeason()).ToString(),
 		*StaticEnum<EWeatherType>()->GetDisplayValueAsText(Clock.Weather).ToString(),

@@ -145,10 +145,17 @@ public:
 	void ConsumeFoodForAttack();
 
 	bool bWantsToSprint = false;
+	bool bFlyMode = false;
+	bool bFlyUpHeld = false;
+	bool bFlyDownHeld = false;
+
 	void StartSprint() { bWantsToSprint = true; }
 	void StopSprint() { bWantsToSprint = false; }
-	void StartCrouch() { Crouch(); }
-	void StopCrouch() { UnCrouch(); }
+	void StartCrouch();
+	void StopCrouch();
+	void SetFlyMode(bool bEnable);
+	void ToggleFlyMode() { SetFlyMode(!bFlyMode); }
+	bool IsFlyModeEnabled() const { return bFlyMode; }
 
 	void PerformAttack();
 	void PerformHeavyAttack();

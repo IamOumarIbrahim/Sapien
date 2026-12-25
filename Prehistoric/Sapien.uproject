@@ -38,6 +38,10 @@
 		{
 			"Name": "FullBodyIK",
 			"Enabled": true
+		},
+		{
+			"Name": "Terminal",
+			"Enabled": false
 		}
 	]
 }

@@ -55,6 +55,8 @@ struct SAPIEN_API FSapienClock
 	void Advance(double Seconds) { Elapsed += Seconds; }
 
 	double GetDayFraction() const { return FMath::Fmod(Elapsed, DaySeconds) / DaySeconds; }
+	/** Continuous lunar cycle fraction in [0, 1): 0.0=New, 0.25=Waxing Quarter, 0.5=Full, 0.75=Waning Quarter. */
+	double GetMoonPhaseFraction() const { return FMath::Fmod(Elapsed, MoonCycleSeconds) / MoonCycleSeconds; }
 	bool IsDay() const { return GetDayFraction() < 0.5; }
 	/** The cycle starts at 06:00, so day is 06:00 to 18:00. */
 	double GetGameHour() const { return FMath::Fmod(6.0 + GetDayFraction() * 24.0, 24.0); }

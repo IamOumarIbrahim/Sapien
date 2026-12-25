@@ -90,6 +90,7 @@ void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 	PlayerInputComponent->BindKey(EKeys::LeftControl, IE_Released, this, &ASapienCharacter::StopCrouch);
 	PlayerInputComponent->BindKey(EKeys::C, IE_Pressed, this, &ASapienCharacter::StartCrouch);
 	PlayerInputComponent->BindKey(EKeys::C, IE_Released, this, &ASapienCharacter::StopCrouch);
+	PlayerInputComponent->BindKey(EKeys::F, IE_Pressed, this, &ASapienCharacter::ToggleFlyMode);
 }
 
 void ASapienCharacter::MoveInput(const FInputActionValue& Value)
@@ -130,6 +131,15 @@ void ASapienCharacter::DoMove(float Right, float Forward)
 {
 	if (GetController())
 	{
+		if (bFlyMode)
+		{
+			const FRotator ControlRot = GetControlRotation();
+			const FVector Fwd = ControlRot.Vector();
+			const FVector Rgt = FRotationMatrix(ControlRot).GetUnitAxis(EAxis::Y);
+			AddMovementInput(Rgt, Right);
+			AddMovementInput(Fwd, Forward);
+			return;
+		}
 		// pass the move inputs
 		AddMovementInput(GetActorRightVector(), Right);
 		AddMovementInput(GetActorForwardVector(), Forward);
@@ -138,6 +148,11 @@ void ASapienCharacter::DoMove(float Right, float Forward)
 
 void ASapienCharacter::DoJumpStart()
 {
+	if (bFlyMode)
+	{
+		bFlyUpHeld = true;
+		return;
+	}
 	if (GetFatigueState() == EFatigueState::Collapsed || InventorySlotsUsed >= MaxInventorySlots)
 	{
 		return;
@@ -148,13 +163,82 @@ void ASapienCharacter::DoJumpStart()
 
 void ASapienCharacter::DoJumpEnd()
 {
+	if (bFlyMode)
+	{
+		bFlyUpHeld = false;
+		return;
+	}
 	// pass StopJumping to the character
 	StopJumping();
+}
+
+void ASapienCharacter::StartCrouch()
+{
+	if (bFlyMode)
+	{
+		bFlyDownHeld = true;
+		return;
+	}
+	Crouch();
+}
+
+void ASapienCharacter::StopCrouch()
+{
+	if (bFlyMode)
+	{
+		bFlyDownHeld = false;
+		return;
+	}
+	UnCrouch();
+}
+
+void ASapienCharacter::SetFlyMode(bool bEnable)
+{
+	bFlyMode = bEnable;
+	bFlyUpHeld = false;
+	bFlyDownHeld = false;
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		if (bFlyMode)
+		{
+			UnCrouch();
+			Move->SetMovementMode(MOVE_Flying);
+			Move->GravityScale = 0.f;
+			Move->MaxFlySpeed = 2400.f;
+			Move->BrakingDecelerationFlying = 4000.f;
+		}
+		else
+		{
+			Move->SetMovementMode(MOVE_Walking);
+			Move->GravityScale = 1.f;
+		}
+	}
 }
 
 void ASapienCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	if (bFlyMode)
+	{
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			if (Move->MovementMode != MOVE_Flying)
+			{
+				Move->SetMovementMode(MOVE_Flying);
+			}
+			Move->MaxFlySpeed = bWantsToSprint ? 6000.f : 2400.f;
+		}
+		if (bFlyUpHeld)
+		{
+			AddMovementInput(FVector::UpVector, 1.f);
+		}
+		if (bFlyDownHeld)
+		{
+			AddMovementInput(FVector::UpVector, -1.f);
+		}
+		return;
+	}
 
 	float Mult = 1.f;
 	const USapienClockSubsystem* ClockSub = nullptr;
