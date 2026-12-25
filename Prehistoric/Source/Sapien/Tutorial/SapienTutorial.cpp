@@ -139,6 +139,26 @@ ASapienPickupActor* ASapienTutorial::Nearest(const TCHAR* Item) const
 	return Best;
 }
 
+ASapienEntityActor* ASapienTutorial::SpawnDeer(const FVector& Near, float Distance)
+{
+	const FSapienEntityDef* Def = GetSapienEntityDefs().FindByPredicate([](const FSapienEntityDef& D) { return D.Type == ESapienEntityType::Deer; });
+	if (!Def || !Player.IsValid()) return nullptr;
+	const FVector Ahead = Player->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Side = Player->GetActorRightVector().GetSafeNormal2D();
+	const FVector Guess = Near + Ahead * Distance + Side * FMath::FRandRange(-450.f, 450.f);
+	const FVector At = ClearSpot(Guess, 400.f);
+	// Face the deer away from the player so a crouched approach from behind is possible.
+	const float AwayYaw = (At - Near).GetSafeNormal2D().Rotation().Yaw;
+	ASapienEntityActor* Deer = GetWorld()->SpawnActor<ASapienEntityActor>(At, FRotator(0.f, AwayYaw, 0.f));
+	if (Deer && Deer->InitFromDef(*Def))
+	{
+		Deer->Home = At;
+		Deer->SetActorRotation(FRotator(0.f, AwayYaw, 0.f));
+		return Deer;
+	}
+	return nullptr;
+}
+
 void ASapienTutorial::Enter(EStep NewStep)
 {
 	Step = NewStep;
@@ -170,8 +190,14 @@ void ASapienTutorial::Enter(EStep NewStep)
 	case EStep::Spear:
 		Caption->Show(TEXT("The fire will hold. Press *G* again to lash the flint to a stick: your first *spear*."));
 		break;
+	case EStep::Hunt:
+		FleeTimer = 0.f;
+		Prey = SpawnDeer(Here, 1600.f);
+		Target = Prey.Get();
+		Caption->Show(TEXT("A *deer* is nearby. Hold *C* to *sneak* up behind it and strike with your *spear* before it sees you."));
+		break;
 	case EStep::Done:
-		Caption->Show(TEXT("You have a *fire* and a *spear*."));
+		Caption->Show(TEXT("Good kill. Press *E* on the carcass to eat, or look for the *camp*."));
 		break;
 	default:
 		break;
@@ -238,25 +264,57 @@ void ASapienTutorial::Tick(float DeltaSeconds)
 		}
 		break;
 	case EStep::Spear:
-		if (Count(TEXT("Flint Spear")) >= 1) Enter(EStep::Done);
+		if (Count(TEXT("Flint Spear")) >= 1) Enter(EStep::Hunt);
 		break;
+	case EStep::Hunt:
+	{
+		ASapienEntityActor* Deer = Prey.Get();
+		if (!IsValid(Deer))
+		{
+			Prey = SpawnDeer(Player->GetActorLocation(), 1600.f);
+			Target = Prey.Get();
+			FleeTimer = 0.f;
+		}
+		else if (!Deer->IsAlive())
+		{
+			Enter(EStep::Done);
+		}
+		else if (Deer->GetState() == ESapienCreatureState::Flee)
+		{
+			FleeTimer += DeltaSeconds;
+			const float Dist = FVector::Dist2D(Deer->GetActorLocation(), Player->GetActorLocation());
+			if (FleeTimer > 3.5f || Dist > 2400.f)
+			{
+				Prey = SpawnDeer(Player->GetActorLocation(), 1700.f);
+				Target = Prey.Get();
+				FleeTimer = 0.f;
+				Caption->Show(TEXT("It saw you and bolted. Another *deer* is close by — hold *C* to *sneak* up behind it."));
+			}
+		}
+		else
+		{
+			FleeTimer = 0.f;
+		}
+		break;
+	}
 	case EStep::Done:
 		if (StepTime > 6.f) Caption->Show(FString());
 		break;
 	}
 
-	// A warm, breathing light and a marker over whatever comes next.
+	// A warm, breathing light on pickups and a marker over whatever comes next.
 	const AActor* Goal = Target.Get();
+	const bool bIsPickup = Goal && Goal != Prey.Get();
 	if (Goal)
 	{
 		SetActorLocation(Goal->GetActorLocation() + FVector(0.f, 0.f, 35.f));
-		Caption->Marker = Goal->GetActorLocation() + FVector(0.f, 0.f, 75.f);
+		Caption->Marker = Goal->GetActorLocation() + FVector(0.f, 0.f, bIsPickup ? 75.f : 145.f);
 	}
 	else
 	{
 		Caption->Marker.Reset();
 	}
-	Glow->SetIntensity(Goal ? 1.6f + 1.2f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.5f) : 0.f);
+	Glow->SetIntensity(bIsPickup ? 1.6f + 1.2f * FMath::Sin(GetWorld()->GetTimeSeconds() * 3.5f) : 0.f);
 
 	if (bTest) TickTest(DeltaSeconds);
 }
@@ -292,7 +350,7 @@ void ASapienTutorial::TickTest(float DeltaSeconds)
 		C->SetActorRotation(FRotator(0.f, Look.Yaw, 0.f));
 	};
 	const float Waited = TestTime - Acted;
-	const TCHAR* Names[] = { TEXT("wake"), TEXT("stick"), TEXT("sticks"), TEXT("flint"), TEXT("fire"), TEXT("spear"), TEXT("done") };
+	const TCHAR* Names[] = { TEXT("wake"), TEXT("stick"), TEXT("sticks"), TEXT("flint"), TEXT("fire"), TEXT("spear"), TEXT("hunt"), TEXT("done") };
 
 	if (Step != EStep::Wake && !bPictured && Waited > 1.f)
 	{
@@ -320,6 +378,22 @@ void ASapienTutorial::TickTest(float DeltaSeconds)
 	case EStep::Fire:
 	case EStep::Spear:
 		C->CraftByHand();
+		break;
+	case EStep::Hunt:
+		if (ASapienEntityActor* Deer = Prey.Get())
+		{
+			if (Deer->IsAlive())
+			{
+				C->StartCrouch();
+				const FVector Behind = Deer->GetActorLocation() - Deer->GetActorForwardVector().GetSafeNormal2D() * 220.f;
+				C->SetActorLocation(FVector(Behind.X, Behind.Y, Deer->GetActorLocation().Z + 40.f), false, nullptr, ETeleportType::TeleportPhysics);
+				FRotator Look = (Deer->GetActorLocation() - C->GetActorLocation()).Rotation();
+				PC->SetControlRotation(Look);
+				C->SetActorRotation(FRotator(0.f, Look.Yaw, 0.f));
+				C->PerformAttack();
+				C->StopCrouch();
+			}
+		}
 		break;
 	case EStep::Done:
 		UE_LOG(LogTemp, Display, TEXT("TUTORIALTEST finished"));

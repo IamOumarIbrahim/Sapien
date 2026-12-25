@@ -648,8 +648,10 @@ void ASapienCharacter::PerformAttack()
 	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.6f);
 	if (UWorld* World = GetWorld())
 	{
+		const bool bSpear = IsHolding(TEXT("Flint Spear"));
+		const float Reach = bSpear ? 340.f : 250.f;
 		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();
-		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * 250.f;
+		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * Reach;
 		FHitResult Hit;
 		FCollisionQueryParams Params;
 		Params.AddIgnoredActor(this);
@@ -658,10 +660,12 @@ void ASapienCharacter::PerformAttack()
 			if (ASapienEntityActor* Entity = Cast<ASapienEntityActor>(Hit.GetActor()))
 			{
 				if (Entity->bHasHealth)
-			{
-				const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 25.f * 0.85f : 25.f;
-				Entity->ApplyHit(Dmg, this);
-			}
+				{
+					const float Base = bSpear ? 55.f : 25.f;
+					const bool bStealth = bIsCrouched && Entity->GetState() != ESapienCreatureState::Flee && Entity->GetState() != ESapienCreatureState::Chase;
+					const float Mult = (GetFatigueState() >= EFatigueState::Exhausted ? 0.85f : 1.f) * (bStealth ? 2.f : 1.f);
+					Entity->ApplyHit(Base * Mult, this);
+				}
 			}
 		}
 	}
@@ -679,8 +683,10 @@ void ASapienCharacter::PerformHeavyAttack()
 	USapienAudioSubsystem::Cue(this, TEXT("grunt_jump"), 0.6f);
 	if (UWorld* World = GetWorld())
 	{
+		const bool bSpear = IsHolding(TEXT("Flint Spear"));
+		const float Reach = bSpear ? 360.f : 250.f;
 		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();
-		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * 250.f;
+		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * Reach;
 		FHitResult Hit;
 		FCollisionQueryParams Params;
 		Params.AddIgnoredActor(this);
@@ -689,10 +695,12 @@ void ASapienCharacter::PerformHeavyAttack()
 			if (ASapienEntityActor* Entity = Cast<ASapienEntityActor>(Hit.GetActor()))
 			{
 				if (Entity->bHasHealth)
-			{
-				const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 50.f * 0.85f : 50.f;
-				Entity->ApplyHit(Dmg, this);
-			}
+				{
+					const float Base = bSpear ? 95.f : 50.f;
+					const bool bStealth = bIsCrouched && Entity->GetState() != ESapienCreatureState::Flee && Entity->GetState() != ESapienCreatureState::Chase;
+					const float Mult = (GetFatigueState() >= EFatigueState::Exhausted ? 0.85f : 1.f) * (bStealth ? 2.f : 1.f);
+					Entity->ApplyHit(Base * Mult, this);
+				}
 			}
 		}
 	}

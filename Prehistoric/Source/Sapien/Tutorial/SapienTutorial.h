@@ -5,6 +5,7 @@
 #include "SapienTutorial.generated.h"
 
 class ASapienCharacter;
+class ASapienEntityActor;
 class ASapienPickupActor;
 class UPointLightComponent;
 
@@ -24,15 +25,17 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
-	enum class EStep : uint8 { Wake, Stick, Sticks, Flint, Fire, Spear, Done };
+	enum class EStep : uint8 { Wake, Stick, Sticks, Flint, Fire, Spear, Hunt, Done };
 
 	UPROPERTY() TObjectPtr<UPointLightComponent> Glow;
 	UPROPERTY() TArray<TObjectPtr<ASapienPickupActor>> Pickups;
 	TSharedPtr<class SSapienCaption> Caption;
 	TWeakObjectPtr<ASapienCharacter> Player;
 	TWeakObjectPtr<AActor> Target;
+	TWeakObjectPtr<ASapienEntityActor> Prey;
 	EStep Step = EStep::Wake;
 	float StepTime = 0.f;
+	float FleeTimer = 0.f;
 	FVector Start = FVector::ZeroVector;
 
 	bool bTest = false;
@@ -46,6 +49,7 @@ private:
 	FVector ClearSpot(const FVector& Near, float Radius) const;
 	ASapienPickupActor* Drop(const TCHAR* Item, const FVector& At);
 	ASapienPickupActor* Nearest(const TCHAR* Item) const;
+	ASapienEntityActor* SpawnDeer(const FVector& Near, float Distance);
 	void TickTest(float DeltaSeconds);
 	void Shot(const TCHAR* Name);
 };

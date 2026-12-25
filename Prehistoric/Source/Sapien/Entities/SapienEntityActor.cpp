@@ -569,14 +569,24 @@ void ASapienEntityActor::Think()
 		return;
 	}
 
-	// Sleepers only notice what comes very close.
+	// Sleepers only notice what comes very close; crouching shrinks detection, especially from behind.
 	const float Alertness = State == ESapienCreatureState::Rest ? 0.3f : 1.f;
 	if (Player && PlayerDist < Species->Sight * Alertness)
 	{
-		if (Species->Temper == ETemper::Timid && PlayerDist < Species->Sight * 0.6f * Alertness)
+		if (Species->Temper == ETemper::Timid)
 		{
-			Alarm(Player);
-			return;
+			float SpookDist = Species->Sight * 0.6f * Alertness;
+			if (Player->bIsCrouched)
+			{
+				const FVector ToPlayer = (Player->GetActorLocation() - Location).GetSafeNormal2D();
+				const float Facing = FVector::DotProduct(GetActorForwardVector().GetSafeNormal2D(), ToPlayer);
+				SpookDist = Facing > 0.35f ? 500.f : 160.f;
+			}
+			if (PlayerDist < SpookDist)
+			{
+				Alarm(Player);
+				return;
+			}
 		}
 		if (Species->Temper == ETemper::Defensive && PlayerDist < FMath::Min(Species->Sight * 0.5f, 450.f))
 		{
