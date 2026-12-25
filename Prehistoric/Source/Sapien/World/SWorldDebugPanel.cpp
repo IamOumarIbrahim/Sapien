@@ -9,6 +9,10 @@
 #include "Entities/SapienCampfireActor.h"
 #include "Entities/SapienEntityTypes.h"
 #include "Engine/World.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Input/SButton.h"
@@ -250,6 +254,106 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		];
 	}
 
+	TSharedRef<SWrapBox> WeaponRow = SNew(SWrapBox).PreferredSize(680.f);
+	struct FDebugWeaponDef { const TCHAR* Label; const TCHAR* AssetPath; };
+	static const FDebugWeaponDef DebugWeapons[] = {
+		{ TEXT("Throwing Stone"),      TEXT("/Game/Weapons/SM_Weapon_ThrowingStone.SM_Weapon_ThrowingStone") },
+		{ TEXT("Fire-Hardened Spear"), TEXT("/Game/Weapons/SM_Weapon_FireHardenedSpear.SM_Weapon_FireHardenedSpear") },
+		{ TEXT("Flint Spear"),         TEXT("/Game/Weapons/SM_Weapon_FlintSpear.SM_Weapon_FlintSpear") },
+		{ TEXT("Bone Spear"),          TEXT("/Game/Weapons/SM_Weapon_BoneSpear.SM_Weapon_BoneSpear") },
+		{ TEXT("Self Bow"),            TEXT("/Game/Weapons/SM_Weapon_SelfBow.SM_Weapon_SelfBow") },
+		{ TEXT("Flint Arrow"),         TEXT("/Game/Weapons/SM_Weapon_FlintArrow.SM_Weapon_FlintArrow") },
+		{ TEXT("Poison Arrow"),        TEXT("/Game/Weapons/SM_Weapon_PoisonArrow.SM_Weapon_PoisonArrow") },
+		{ TEXT("Fire Arrow"),          TEXT("/Game/Weapons/SM_Weapon_FireArrow.SM_Weapon_FireArrow") },
+		{ TEXT("Sling"),               TEXT("/Game/Weapons/SM_Weapon_Sling.SM_Weapon_Sling") },
+	};
+
+	auto SpawnDebugWeapon = [this](const TCHAR* Label, const TCHAR* AssetPath, float ForwardCm, float RightCm)
+	{
+		if (USapienClockSubsystem* Owner = Subsystem.Get())
+		{
+			if (UWorld* World = Owner->GetWorld())
+			{
+				if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, AssetPath))
+				{
+					FVector SpawnLoc(0.f, 0.f, 100.f);
+					FRotator SpawnRot = FRotator::ZeroRotator;
+					if (APlayerController* PC = World->GetFirstPlayerController())
+					{
+						FVector CamLoc;
+						FRotator CamRot;
+						PC->GetPlayerViewPoint(CamLoc, CamRot);
+						const FVector Fwd2D = FVector(CamRot.Vector().X, CamRot.Vector().Y, 0.f).GetSafeNormal();
+						const FVector Right2D = FVector::CrossProduct(FVector::UpVector, Fwd2D).GetSafeNormal();
+						SpawnLoc = CamLoc + Fwd2D * ForwardCm + Right2D * RightCm;
+						// Rest cleanly on the terrain right in front of the player (or slightly below camera if flying high)
+						TActorIterator<ASapienBiomeWorld> It(World);
+						if (It)
+						{
+							const float GroundZ = It->GetTerrainHeightAt(SpawnLoc.X, SpawnLoc.Y);
+							if (FMath::Abs(CamLoc.Z - GroundZ) < 600.f)
+							{
+								SpawnLoc.Z = GroundZ + 4.f;
+							}
+							else
+							{
+								SpawnLoc.Z = CamLoc.Z - 50.f;
+							}
+						}
+						SpawnRot = FRotator(0.f, CamRot.Yaw + 90.f, 0.f);
+					}
+					if (AStaticMeshActor* Act = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), SpawnLoc, SpawnRot))
+					{
+						Act->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+						Act->GetStaticMeshComponent()->SetStaticMesh(Mesh);
+						Act->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+						if (UTextRenderComponent* Txt = NewObject<UTextRenderComponent>(Act))
+						{
+							Txt->SetupAttachment(Act->GetRootComponent());
+							Txt->RegisterComponent();
+							Txt->SetRelativeLocation(FVector(0.f, 0.f, Mesh->GetBoundingBox().GetSize().Z + 18.f));
+							Txt->SetText(FText::FromString(Label));
+							Txt->SetWorldSize(12.f);
+							Txt->SetHorizontalAlignment(EHTA_Center);
+							Txt->SetTextRenderColor(FColor(255, 240, 190));
+						}
+					}
+				}
+			}
+		}
+	};
+
+	WeaponRow->AddSlot().Padding(2)
+	[
+		SNew(SButton)
+		.IsFocusable(false)
+		.Text(FText::FromString(TEXT("+ALL 9 Weapons")))
+		.OnClicked_Lambda([SpawnDebugWeapon]()
+		{
+			constexpr int32 Count = UE_ARRAY_COUNT(DebugWeapons);
+			for (int32 i = 0; i < Count; ++i)
+			{
+				const float OffsetRight = (i - (Count - 1) * 0.5f) * 65.f;
+				SpawnDebugWeapon(DebugWeapons[i].Label, DebugWeapons[i].AssetPath, 240.f, OffsetRight);
+			}
+			return FReply::Handled();
+		})
+	];
+	for (const FDebugWeaponDef& W : DebugWeapons)
+	{
+		WeaponRow->AddSlot().Padding(2)
+		[
+			SNew(SButton)
+			.IsFocusable(false)
+			.Text(FText::FromString(FString::Printf(TEXT("+%s"), W.Label)))
+			.OnClicked_Lambda([SpawnDebugWeapon, W]()
+			{
+				SpawnDebugWeapon(W.Label, W.AssetPath, 180.f, 0.f);
+				return FReply::Handled();
+			})
+		];
+	}
+
 	TSharedRef<SHorizontalBox> FlyRow = SNew(SHorizontalBox);
 	FlyRow->AddSlot().AutoWidth().Padding(2)
 	[
@@ -320,6 +424,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			+ SVerticalBox::Slot().AutoHeight()[ DifficultyRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ FoodRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ EventRow ]
+			+ SVerticalBox::Slot().AutoHeight()[ WeaponRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ EntityRow ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(2)
 			[
