@@ -190,6 +190,7 @@ def build_water():
     mat = open_material("M_Terrain_Water")
     mat.set_editor_property("tangent_space_normal", False)
     mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER)
     g = Graph(mat)
     wpos = g.node(unreal.MaterialExpressionWorldPosition)
     vc = g.node(unreal.MaterialExpressionVertexColor)
@@ -198,10 +199,10 @@ def build_water():
     inputs = [("P", wpos, ""), ("VC", vc, ""), ("T", time, ""), ("Nrm", nrm, "")]
     color = g.custom("""
 float2 p = P.xy * 0.01;
-float3 c = lerp(float3(0.055, 0.115, 0.085), float3(0.004, 0.025, 0.040), saturate(VC.g*1.4));
 float n = Texture2DSample(Nrm, View.MaterialTextureBilinearWrapedSampler, float2(p.x*0.35, p.y*0.35 + P.z*0.004) + T*float2(0.05, 0.5)).x;
 float foam = saturate(VC.r*1.6) * saturate(0.55 + (n - 0.5)*2.5);
-return lerp(c, float3(0.75, 0.80, 0.82), foam);
+// the water itself has no surface colour: only foam does
+return lerp(float3(0.004, 0.006, 0.006), float3(0.75, 0.80, 0.82), foam);
 """, inputs, 3)
     normal = g.custom("""
 float2 p = P.xy * 0.01;
@@ -215,6 +216,11 @@ return normalize(float3(s, 1.0));
     mel.connect_material_property(color, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    # Light absorbed and scattered per cm of water: clear shallows, green-brown depth.
+    slw = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput)
+    g.link(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0006, 0.0010, 0.0009, 0)), slw, "ScatteringCoefficients")
+    g.link(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0062, 0.0026, 0.0027, 0)), slw, "AbsorptionCoefficients")
+    g.link(g.node(unreal.MaterialExpressionConstant, r=0.2), slw, "PhaseG")
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)
 
