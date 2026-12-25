@@ -70,6 +70,8 @@ private:
 	TWeakObjectPtr<ADirectionalLight> LevelSunLight;
 	TWeakObjectPtr<ASkyLight> LevelSkyLight;
 
+	FVector ShadowSunDir = FVector::ZeroVector;
+	FVector ShadowMoonDir = FVector::ZeroVector;
 	FVector CurrentSunDir = FVector(0.f, 0.f, 1.f);
 	FVector CurrentMoonDir = FVector(0.f, 0.f, -1.f);
 

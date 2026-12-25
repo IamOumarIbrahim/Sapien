@@ -68,6 +68,7 @@ protected:
 	void ShowMenu(bool bPauseMenu);
 	void HideMenu();
 	void OpenPauseMenu();
+	void CycleRenderDistance();
 	void ResumeGame();
 	void RestartLevel();
 	void QuitGame();

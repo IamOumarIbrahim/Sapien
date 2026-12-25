@@ -91,6 +91,8 @@ ASapienCelestialSky::ASapienCelestialSky()
 
 	MoonLightComp = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("MoonDirectionalLight"));
 	MoonLightComp->SetupAttachment(Root);
+	// The root follows the camera. A directional light has no position, so do not move it.
+	MoonLightComp->SetUsingAbsoluteLocation(true);
 	MoonLightComp->SetIntensity(0.f);
 	MoonLightComp->SetLightColor(FLinearColor(0.55f, 0.65f, 1.0f));
 	MoonLightComp->SetCastShadows(true);
@@ -331,6 +333,12 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		}
 	}
 
+	// Virtual shadow maps are cached only while the light stands still. Turning the lights in small steps
+	// (about every 0.6 s) instead of every frame lets shadows be reused between steps.
+	const float StepCos = FMath::Cos(FMath::DegreesToRadians(0.25f));
+	if ((CurrentSunDir | ShadowSunDir) < StepCos) ShadowSunDir = CurrentSunDir;
+	if ((CurrentMoonDir | ShadowMoonDir) < StepCos) ShadowMoonDir = CurrentMoonDir;
+
 	// 4. SUN DISC + DIRECTIONAL LIGHT (single disc, 0.000 deg offset, zero totality leak!)
 	const float WeatherDim = Clock.BlocksDirectSun() ? 0.45f : 1.0f;
 	const float GoldenFactor = FMath::SmoothStep(-0.04f, 0.14f, SunElev) * (1.f - FMath::SmoothStep(0.20f, 0.42f, SunElev));
@@ -348,7 +356,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	{
 		if (UDirectionalLightComponent* DLC = Cast<UDirectionalLightComponent>(SunActor->GetLightComponent()))
 		{
-			SunActor->SetActorRotation((-CurrentSunDir).Rotation());
+			SunActor->SetActorRotation((-ShadowSunDir).Rotation());
 			DLC->SetAtmosphereSunDiskColorScale(FLinearColor::Black);
 			DLC->SetAtmosphereSunLight(!bSolarEclipse);
 			const FLinearColor WarmHorizon(1.0f, 0.58f, 0.26f, 1.f);
@@ -356,6 +364,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 			DLC->SetLightColor(FMath::Lerp(WarmHorizon, CrispDay, FMath::SmoothStep(0.06f, 0.36f, SunElev)));
 			DLC->SetIntensity(bSolarEclipse ? 0.0f : (11.5f * FMath::Max(DayFactor, GoldenFactor * 0.65f) * WeatherDim));
 			DLC->BloomScale = FMath::Lerp(0.18f, 0.44f, GoldenFactor);
+			DLC->SetCastShadows(DLC->Intensity > 0.01f); // no shadow pass for a dark light
 		}
 	}
 
@@ -366,9 +375,10 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		const float NightFactor = 1.f - DayFactor;
 		const float PhasePower = FMath::Max(FMath::Pow(IllumFrac, 1.85f), 0.12f);
 		const float MoonLux = (bLunarEclipse ? 0.65f : (0.28f + 2.65f * PhasePower)) * MoonAbove * NightFactor * WeatherDim;
-		MoonLightComp->SetWorldRotation((-CurrentMoonDir).Rotation());
+		MoonLightComp->SetWorldRotation((-ShadowMoonDir).Rotation());
 		MoonLightComp->SetLightColor(bLunarEclipse ? FLinearColor(0.85f, 0.24f, 0.09f) : FLinearColor(0.55f, 0.65f, 1.0f));
 		MoonLightComp->SetIntensity(bSolarEclipse ? 0.f : MoonLux);
+		MoonLightComp->SetVisibility(!bSolarEclipse && MoonLux > 0.01f); // by day the moon costs nothing
 	}
 
 	// 6. CONTINUOUS DOUBLE-PRECISION SIDEREAL STAR ROTATION (15.041 deg/hr around 36 deg celestial pole, zero midnight jump!)

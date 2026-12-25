@@ -15,6 +15,7 @@
 #include "UnrealClient.h"
 #include "TimerManager.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include "SapienCharacter.h"
@@ -116,12 +117,13 @@ static void AddTerrainSection(UProceduralMeshComponent* Mesh, const T::Grid& G, 
 void ASapienBiomeWorld::BuildProceduralTerrainChunks(USceneComponent* Root)
 {
 	const T::World& Terrain = T::Get();
-	constexpr int32 NumChunks = 6;
-	constexpr int32 Cells = (T::NX - 1) / NumChunks;
+	// Small chunks let the renderer skip what is off screen, both for the camera and for shadow pages.
+	constexpr int32 ChunksX = 12, ChunksY = 4;
+	constexpr int32 CellsX = (T::NX - 1) / ChunksX, CellsY = (T::NY - 1) / ChunksY;
 
-	for (int32 c = 0; c <= NumChunks; ++c)
+	for (int32 c = 0; c <= ChunksX * ChunksY; ++c)
 	{
-		const bool bFarField = c == NumChunks;
+		const bool bFarField = c == ChunksX * ChunksY;
 		UProceduralMeshComponent* Chunk = CreateDefaultSubobject<UProceduralMeshComponent>(
 			*FString::Printf(TEXT("TerrainChunk_%d"), c));
 		Chunk->SetupAttachment(Root);
@@ -133,7 +135,8 @@ void ASapienBiomeWorld::BuildProceduralTerrainChunks(USceneComponent* Root)
 		}
 		else
 		{
-			AddTerrainSection(Chunk, Terrain.Inner, c * Cells, (c + 1) * Cells, 0, T::NY - 1, false, true);
+			const int32 Cx = c % ChunksX, Cy = c / ChunksX;
+			AddTerrainSection(Chunk, Terrain.Inner, Cx * CellsX, (Cx + 1) * CellsX, Cy * CellsY, (Cy + 1) * CellsY, false, true);
 			Chunk->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			Chunk->SetCollisionResponseToAllChannels(ECR_Block);
 		}
@@ -364,6 +367,66 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 	AddCurated(TEXT("ISM_GroundNest"),     1250.f,-1250.f,  15.f, 1.05f, 16.f);
 }
 
+namespace
+{
+	const TCHAR* GraphicsSection = TEXT("Sapien.Graphics");
+	int32 RenderDistanceLevel = INDEX_NONE;
+}
+
+int32 ASapienBiomeWorld::GetRenderDistance()
+{
+	if (RenderDistanceLevel == INDEX_NONE)
+	{
+		int32 Level = 2;
+		GConfig->GetInt(GraphicsSection, TEXT("RenderDistance"), Level, GGameUserSettingsIni);
+		FParse::Value(FCommandLine::Get(), TEXT("RenderDistance="), Level);
+		RenderDistanceLevel = FMath::Clamp(Level, 0, NumRenderDistances - 1);
+	}
+	return RenderDistanceLevel;
+}
+
+const TCHAR* ASapienBiomeWorld::GetRenderDistanceName()
+{
+	static const TCHAR* Names[NumRenderDistances] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
+	return Names[GetRenderDistance()];
+}
+
+void ASapienBiomeWorld::SetRenderDistance(int32 Level)
+{
+	RenderDistanceLevel = FMath::Clamp(Level, 0, NumRenderDistances - 1);
+	GConfig->SetInt(GraphicsSection, TEXT("RenderDistance"), RenderDistanceLevel, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+	ApplyRenderDistance();
+}
+
+// Scattered props stop drawing (and casting shadows) past a distance that fits their size.
+// Cliff outcrops and terrain are the skyline, so they are never culled.
+void ASapienBiomeWorld::ApplyRenderDistance()
+{
+	struct FCull { const TCHAR* Name; float Metres; };
+	static const FCull Culls[] = {
+		{ TEXT("ISM_AlpineConifer"), 550 }, { TEXT("ISM_TemperateTree"), 550 }, { TEXT("ISM_ForestConifer"), 550 },
+		{ TEXT("ISM_CoastalTree"), 550 },   { TEXT("ISM_DesertQuiver"), 450 },  { TEXT("ISM_ShoreRocks"), 450 },
+		{ TEXT("ISM_TalusBoulder"), 300 },  { TEXT("ISM_FallenLog"), 220 },     { TEXT("ISM_Driftwood"), 180 },
+		{ TEXT("ISM_WoodlandShrub"), 140 }, { TEXT("ISM_FernCluster"), 80 },    { TEXT("ISM_MammothRibcage"), 200 },
+		{ TEXT("ISM_FossilSlab"), 120 },    { TEXT("ISM_Trackway"), 100 },      { TEXT("ISM_GroundNest"), 90 },
+	};
+	static const float Scales[NumRenderDistances] = { 0.45f, 0.7f, 1.0f, 1.8f };
+
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Scatter(this);
+	for (UInstancedStaticMeshComponent* ISM : Scatter)
+	{
+		for (const FCull& Cull : Culls)
+		{
+			if (ISM->GetFName() == Cull.Name)
+			{
+				const float End = Cull.Metres * 100.f * Scales[GetRenderDistance()];
+				ISM->SetCullDistances(FMath::RoundToInt(End * 0.9f), FMath::RoundToInt(End));
+			}
+		}
+	}
+}
+
 ESapienBiome ASapienBiomeWorld::GetBiomeAtLocation(const FVector& Location) const
 {
 	if (Location.X < -PortionSize * 0.5f)
@@ -380,6 +443,8 @@ ESapienBiome ASapienBiomeWorld::GetBiomeAtLocation(const FVector& Location) cons
 void ASapienBiomeWorld::BeginPlay()
 {
 	Super::BeginPlay();
+
+	ApplyRenderDistance();
 
 	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
 	{

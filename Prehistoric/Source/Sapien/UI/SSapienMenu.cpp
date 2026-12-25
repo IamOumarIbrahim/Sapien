@@ -1,4 +1,5 @@
 #include "UI/SSapienMenu.h"
+#include "World/SapienBiomeWorld.h"
 #include "Styling/CoreStyle.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/Input/SButton.h"
@@ -47,6 +48,11 @@ void SSapienMenu::Construct(const FArguments& InArgs)
 		Add(MakeButton(LOCTEXT("NewGame", "New Game"), InArgs._OnPrimary, true, &PrimaryButton));
 		Add(MakeButton(LOCTEXT("Continue", "Continue (no save yet)"), FSimpleDelegate(), false));
 	}
+	const TAttribute<FText> Distance = TAttribute<FText>::CreateLambda([]()
+	{
+		return FText::Format(LOCTEXT("Distance", "Render Distance: {0}"), FText::FromString(ASapienBiomeWorld::GetRenderDistanceName()));
+	});
+	Add(MakeButton(Distance, InArgs._OnRenderDistance, true));
 	Add(MakeButton(LOCTEXT("Quit", "Quit"), InArgs._OnQuit, true));
 
 	ChildSlot
@@ -63,7 +69,7 @@ void SSapienMenu::Construct(const FArguments& InArgs)
 	];
 }
 
-TSharedRef<SWidget> SSapienMenu::MakeButton(const FText& Label, const FSimpleDelegate& Action, bool bEnabled, TSharedPtr<SWidget>* Out)
+TSharedRef<SWidget> SSapienMenu::MakeButton(const TAttribute<FText>& Label, const FSimpleDelegate& Action, bool bEnabled, TSharedPtr<SWidget>* Out)
 {
 	TSharedRef<SButton> Button = SNew(SButton)
 		.ButtonStyle(&ButtonStyle)

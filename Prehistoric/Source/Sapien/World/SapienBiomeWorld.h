@@ -29,6 +29,12 @@ public:
 
 	ESapienBiome GetBiomeAtLocation(const FVector& Location) const;
 
+	/** Render distance level: 0 Low, 1 Medium, 2 High (default), 3 Epic. Saved in GameUserSettings.ini. */
+	static constexpr int32 NumRenderDistances = 4;
+	static int32 GetRenderDistance();
+	static const TCHAR* GetRenderDistanceName();
+	void SetRenderDistance(int32 Level);
+
 	/** Evaluates the eroded terrain height (in cm) at world (X, Y). */
 	float GetTerrainHeightAt(float WorldX, float WorldY) const;
 
@@ -40,6 +46,7 @@ private:
 	UPROPERTY()
 	UMaterialInterface* WaterMaterial = nullptr;
 
+	void ApplyRenderDistance();
 	void BuildProceduralTerrainChunks(USceneComponent* Root);
 	void BuildWaterSurfaces(USceneComponent* Root);
 	void BuildBiomeDressingAndTraces(USceneComponent* Root);

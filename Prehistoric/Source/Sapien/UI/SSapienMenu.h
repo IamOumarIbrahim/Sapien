@@ -14,6 +14,7 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnPrimary)
 		SLATE_EVENT(FSimpleDelegate, OnRestart)
 		SLATE_EVENT(FSimpleDelegate, OnQuit)
+		SLATE_EVENT(FSimpleDelegate, OnRenderDistance)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -24,7 +25,7 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 
 private:
-	TSharedRef<SWidget> MakeButton(const FText& Label, const FSimpleDelegate& Action, bool bEnabled, TSharedPtr<SWidget>* Out = nullptr);
+	TSharedRef<SWidget> MakeButton(const TAttribute<FText>& Label, const FSimpleDelegate& Action, bool bEnabled, TSharedPtr<SWidget>* Out = nullptr);
 
 	FButtonStyle ButtonStyle;
 	TSharedPtr<SWidget> PrimaryButton;

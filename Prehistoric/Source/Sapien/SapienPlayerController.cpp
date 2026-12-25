@@ -21,6 +21,8 @@
 #include "Misc/Parse.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "World/SapienBiomeWorld.h"
 
 ASapienPlayerController::ASapienPlayerController()
 {
@@ -37,7 +39,8 @@ void ASapienPlayerController::BeginPlay()
 		// A clean launch shows the title screen. New Game and Restart reload with ?SapienPlay.
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
-			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"));
+			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
+			|| FParse::Param(Cmd, TEXT("SapienBenchmark"));
 		if (bSkipTitle)
 		{
 			ShowHud();
@@ -174,7 +177,8 @@ void ASapienPlayerController::ShowMenu(bool bPauseMenu)
 		.bPauseMenu(bPauseMenu)
 		.OnPrimary(FSimpleDelegate::CreateUObject(this, bPauseMenu ? &ASapienPlayerController::ResumeGame : &ASapienPlayerController::RestartLevel))
 		.OnRestart(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::RestartLevel))
-		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::QuitGame));
+		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::QuitGame))
+		.OnRenderDistance(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::CycleRenderDistance));
 	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), Menu.ToSharedRef(), 20);
 
 	FInputModeUIOnly Mode;
@@ -191,6 +195,14 @@ void ASapienPlayerController::HideMenu()
 		Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), Menu.ToSharedRef());
 	}
 	Menu.Reset();
+}
+
+void ASapienPlayerController::CycleRenderDistance()
+{
+	if (TActorIterator<ASapienBiomeWorld> It{ GetWorld() })
+	{
+		It->SetRenderDistance((ASapienBiomeWorld::GetRenderDistance() + 1) % ASapienBiomeWorld::NumRenderDistances);
+	}
 }
 
 void ASapienPlayerController::OpenPauseMenu()
