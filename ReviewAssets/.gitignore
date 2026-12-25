@@ -1,0 +1,8 @@
+__pycache__/
+*.log
+*.blend1
+*_front.png
+*_back.png
+*_close.png
+*_aerial.png
+batch*.png
