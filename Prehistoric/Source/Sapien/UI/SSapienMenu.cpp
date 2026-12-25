@@ -173,7 +173,7 @@ TSharedRef<SWidget> SSapienMenu::MakeSettings(const FSimpleDelegate& OnRenderDis
 	Heading(LOCTEXT("Picture", "PICTURE"));
 	Display(LOCTEXT("Glare", "Glare"), &FSapienDisplaySettings::Glare, 0.f, 2.f, 0.1f, Percent);
 	Display(LOCTEXT("Bloom", "Bloom"), &FSapienDisplaySettings::Bloom, 0.f, 2.f, 0.1f, Percent);
-	Display(LOCTEXT("Brightness", "Brightness"), &FSapienDisplaySettings::Brightness, -1.f, 1.f, 0.1f,
+	Display(LOCTEXT("Brightness", "Brightness"), &FSapienDisplaySettings::Brightness, -1.f, 3.f, 0.1f,
 		[](float V) { return FText::FromString(FString::Printf(TEXT("%+.1f"), V)); });
 	Display(LOCTEXT("Blur", "Motion blur"), &FSapienDisplaySettings::MotionBlur, 0.f, 1.f, 0.1f, Percent);
 	Display(LOCTEXT("FOV", "Field of view"), &FSapienDisplaySettings::FieldOfView, 70.f, 110.f, 1.f,

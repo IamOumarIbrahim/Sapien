@@ -1,4 +1,5 @@
 #include "World/SapienBiomeWorld.h"
+#include "World/SapienCamp.h"
 #include "World/SapienTerrainGen.h"
 #include "World/SapienClockSubsystem.h"
 #include "Entities/SapienPickupActor.h"
@@ -746,8 +747,20 @@ void ASapienBiomeWorld::BeginPlay()
 	SpawnOnTerrain(ASapienCraftingTableActor::StaticClass(), Camp.X, Camp.Y, 0.f);
 	SpawnOnTerrain(ASapienCampfireActor::StaticClass(), Camp.X, Camp.Y - 220.f, 0.f);
 
+	const FVector2D CampFire(Camp.X, Camp.Y - 220.f);
+	// Trees, shrubs and rocks give way to the camp.
+	TInlineComponentArray<UInstancedStaticMeshComponent*> Growth(this);
+	for (UInstancedStaticMeshComponent* ISM : Growth)
+	{
+		const FVector Centre(CampFire, GetTerrainHeightAt(CampFire.X, CampFire.Y));
+		const TArray<int32> Inside = ISM->GetInstancesOverlappingSphere(Centre, SapienCamp::Radius, true);
+		if (!Inside.IsEmpty()) ISM->RemoveInstances(Inside);
+	}
+	SapienCamp::Build(*GetWorld(), *this, CampFire);
+	UE_LOG(LogTemp, Display, TEXT("Camp: fire at %s"), *CampFire.ToString());
+
 	ASapienGroundCover* Cover = GetWorld()->SpawnActor<ASapienGroundCover>();
-	Cover->Clearings = { FVector(Camp.X, Camp.Y, 130.f), FVector(Camp.X, Camp.Y - 220.f, 110.f) };
+	Cover->Clearings = { FVector(Camp.X, Camp.Y, 130.f), FVector(CampFire.X, CampFire.Y, 650.f) };
 	TInlineComponentArray<UInstancedStaticMeshComponent*> Scatter(this);
 	for (UInstancedStaticMeshComponent* ISM : Scatter)
 	{
