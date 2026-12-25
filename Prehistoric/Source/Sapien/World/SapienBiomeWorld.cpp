@@ -663,7 +663,9 @@ void ASapienBiomeWorld::ApplyRenderDistance()
 		{
 			if (ISM->GetName().StartsWith(FString(Cull.Name) + TEXT("_")))
 			{
-				const float End = Cull.Metres * 100.f * Scales[GetRenderDistance()];
+				float End = Cull.Metres * 100.f * Scales[GetRenderDistance()];
+				// Staggered: every patch gets its own distance, between 70% and 130%, so no ring shows.
+				if (FadeStyle == EFadeStyle::Staggered) End *= 0.7f + 0.6f * (GetTypeHash(ISM->GetFName()) % 101) / 100.f;
 				ISM->SetCullDistances(FMath::RoundToInt(End * 0.9f), FMath::RoundToInt(End));
 			}
 		}
@@ -688,6 +690,8 @@ void ASapienBiomeWorld::BeginPlay()
 	Super::BeginPlay();
 
 	BuildWorld();
+	int32 Style = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SapienFade="), Style)) FadeStyle = EFadeStyle(FMath::Clamp(Style, 0, 2));
 	ApplyRenderDistance();
 
 	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)

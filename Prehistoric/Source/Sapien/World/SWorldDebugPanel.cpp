@@ -85,6 +85,38 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		];
 	}
 
+	// Render distance and how things fade out there, to compare by eye.
+	TSharedRef<SHorizontalBox> FadeRow = SNew(SHorizontalBox);
+	auto AddViewButton = [this, &FadeRow](const TCHAR* Label, TFunction<void(ASapienBiomeWorld&)> Apply, TFunction<bool()> Active)
+	{
+		FadeRow->AddSlot().AutoWidth().Padding(2)
+		[
+			SNew(SButton).IsFocusable(false)
+			.ButtonColorAndOpacity_Lambda([Active]() { return Active() ? FLinearColor(0.9f, 0.55f, 0.1f) : FLinearColor::White; })
+			.Text(FText::FromString(Label))
+			.OnClicked_Lambda([this, Apply]()
+			{
+				if (USapienClockSubsystem* Owner = Subsystem.Get())
+					if (TActorIterator<ASapienBiomeWorld> It{ Owner->GetWorld() }) Apply(**It);
+				return FReply::Handled();
+			})
+		];
+	};
+	const TPair<const TCHAR*, ASapienBiomeWorld::EFadeStyle> Styles[] = {
+		{ TEXT("Fade: Sharp"), ASapienBiomeWorld::EFadeStyle::Sharp },
+		{ TEXT("Fade: Staggered"), ASapienBiomeWorld::EFadeStyle::Staggered },
+		{ TEXT("Fade: Haze"), ASapienBiomeWorld::EFadeStyle::Haze } };
+	for (const auto& Style : Styles)
+	{
+		const ASapienBiomeWorld::EFadeStyle Value = Style.Value;
+		AddViewButton(Style.Key, [Value](ASapienBiomeWorld& W) { W.SetFadeStyle(Value); }, [Value]() { return ASapienBiomeWorld::FadeStyle == Value; });
+	}
+	const TCHAR* Distances[] = { TEXT("Low"), TEXT("Medium"), TEXT("High"), TEXT("Epic") };
+	for (int32 Level = 0; Level < ASapienBiomeWorld::NumRenderDistances; ++Level)
+	{
+		AddViewButton(Distances[Level], [Level](ASapienBiomeWorld& W) { W.SetRenderDistance(Level); }, [Level]() { return ASapienBiomeWorld::GetRenderDistance() == Level; });
+	}
+
 	TSharedRef<SHorizontalBox> FoodRow = SNew(SHorizontalBox);
 	FoodRow->AddSlot().AutoWidth().Padding(2)
 	[
@@ -419,6 +451,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[ FlyRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ WeatherRow ]
+			+ SVerticalBox::Slot().AutoHeight()[ FadeRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ MoonRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ TimeRow ]
 			+ SVerticalBox::Slot().AutoHeight()[ DifficultyRow ]

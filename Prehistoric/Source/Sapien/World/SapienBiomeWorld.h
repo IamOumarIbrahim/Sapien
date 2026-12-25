@@ -35,6 +35,10 @@ public:
 	static int32 GetRenderDistance();
 	static const TCHAR* GetRenderDistanceName();
 	void SetRenderDistance(int32 Level);
+	/** How scattered props leave at the render distance, for side-by-side comparison in the debug panel. */
+	enum class EFadeStyle : uint8 { Sharp, Staggered, Haze };
+	static inline EFadeStyle FadeStyle = EFadeStyle::Sharp;
+	void SetFadeStyle(EFadeStyle Style) { FadeStyle = Style; ApplyRenderDistance(); }
 
 	/** Evaluates the eroded terrain height (in cm) at world (X, Y). */
 	float GetTerrainHeightAt(float WorldX, float WorldY) const;

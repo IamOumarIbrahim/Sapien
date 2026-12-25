@@ -94,8 +94,8 @@ void SapienCamp::Build(UWorld& World, const ASapienBiomeWorld& Terrain, const FV
 	{
 		const FVector Size = Fence->GetBoundingBox().GetSize();
 		const bool bAlongX = Size.X >= Size.Y;
-		const float Length = FMath::Max(Size.X, Size.Y), Distance = 950.f;
-		const float Step = FMath::RadiansToDegrees(Length * 0.96f / Distance);
+		const float Section = FMath::Max(Size.X, Size.Y), Distance = 950.f;
+		const float Step = FMath::RadiansToDegrees(Section * 0.96f / Distance);
 		for (float Angle = 165.f; Angle <= 375.f; Angle += Step)
 		{
 			const FVector2D At = Fire + FVector2D(FMath::Cos(FMath::DegreesToRadians(Angle)), FMath::Sin(FMath::DegreesToRadians(Angle))) * Distance;

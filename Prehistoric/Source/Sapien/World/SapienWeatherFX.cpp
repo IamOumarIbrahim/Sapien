@@ -371,7 +371,10 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 		UExponentialHeightFogComponent* Fog = It->GetComponent();
 		Fog->SetMobility(EComponentMobility::Movable); // a static fog ignores every change below
 		It->SetActorLocation(FVector(Eye.X, Eye.Y, 300.f));
-		Fog->SetFogDensity(FogNow);
+		const bool bHaze = ASapienBiomeWorld::FadeStyle == ASapienBiomeWorld::EFadeStyle::Haze;
+		// Haze: thicker air the shorter the render distance, veiling where props drop out.
+		static const float Thicken[] = { 2.2f, 1.8f, 1.5f, 1.25f };
+		Fog->SetFogDensity(FogNow * (bHaze ? Thicken[ASapienBiomeWorld::GetRenderDistance()] : 1.f));
 		Fog->SetFogHeightFalloff(FogNow > 0.12f ? 0.04f : 0.09f);
 		Fog->SetFogInscatteringColor(FogColor);
 		Fog->SetStartDistance(FogNow > 0.12f ? 0.f : 1200.f);
