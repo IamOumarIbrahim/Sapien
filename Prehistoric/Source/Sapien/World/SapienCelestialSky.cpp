@@ -13,6 +13,7 @@
 #include "Components/PostProcessComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
+#include "World/SapienTerrainGen.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Materials/MaterialInterface.h"
@@ -502,7 +503,15 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		ExposurePPComp->Settings.AutoExposureMinBrightness = 1.0f;
 		ExposurePPComp->Settings.AutoExposureMaxBrightness = 1.0f;
 		const FSapienDisplaySettings& Display = FSapienDisplaySettings::Get();
-		ExposurePPComp->Settings.AutoExposureBias = TargetBias + Display.Brightness;
+		// Eyes adapt under the canopy: the locked exposure opens up and more sky light reaches the shade.
+		namespace T = SapienTerrain;
+		const FVector Eye = GetActorLocation();
+		const int32 I = FMath::Clamp(FMath::RoundToInt((Eye.X * 0.01f - T::X0) / T::Step), 0, T::NX - 1);
+		const int32 J = FMath::Clamp(FMath::RoundToInt((Eye.Y * 0.01f - T::Y0) / T::Step), 0, T::NY - 1);
+		const float Canopy = FMath::Clamp(T::Get().Inner.At(I, J).Forest, 0.f, 1.f) * DayFactor;
+		CanopyAdapt = FMath::FInterpTo(CanopyAdapt, Canopy, GetWorld()->GetDeltaSeconds(), 1.5f);
+		ExposurePPComp->Settings.LumenSkylightLeaking = 0.12f + 0.2f * CanopyAdapt;
+		ExposurePPComp->Settings.AutoExposureBias = TargetBias + Display.Brightness + 1.0f * CanopyAdapt;
 		ExposurePPComp->Settings.MotionBlurAmount = Display.MotionBlur;
 		FPostProcessSettings& Grade = ExposurePPComp->Settings;
 		Grade.LocalExposureShadowContrastScale = Display.ShadowContrast;

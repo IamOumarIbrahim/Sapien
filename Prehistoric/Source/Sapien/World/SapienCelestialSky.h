@@ -84,4 +84,7 @@ private:
 
 	void UpdateCelestialBodies(float DeltaSeconds);
 	void StartSkyAuditSweep();
+
+private:
+	float CanopyAdapt = 0.f;
 };

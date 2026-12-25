@@ -88,7 +88,8 @@ FVector ASapienTutorial::FindForestStart() const
 				Forest += VertexAt(Q).Forest;
 				Slope = FMath::Max(Slope, FMath::Abs(VertexAt(Q).H - V.H));
 			}
-			const float Score = Forest / 8.f - Slope * 0.15f - Radius / 200000.f;
+			// A glade, not a thicket: conifer branches at eye height black out the view in full forest.
+			const float Score = -FMath::Abs(Forest / 8.f - 0.3f) - Slope * 0.15f - Radius / 200000.f;
 			if (Score > BestScore)
 			{
 				BestScore = Score;
@@ -158,10 +159,30 @@ ASapienEntityActor* ASapienTutorial::SpawnDeer(const FVector& Near, float Distan
 {
 	const FSapienEntityDef* Def = GetSapienEntityDefs().FindByPredicate([](const FSapienEntityDef& D) { return D.Type == ESapienEntityType::Deer; });
 	if (!Def || !Player.IsValid()) return nullptr;
+	// The most open spot the player can see, roughly ahead: never inside a thicket.
 	const FVector Ahead = Player->GetActorForwardVector().GetSafeNormal2D();
-	const FVector Side = Player->GetActorRightVector().GetSafeNormal2D();
-	const FVector Guess = Near + Ahead * Distance + Side * FMath::FRandRange(-450.f, 450.f);
-	const FVector At = ClearSpot(Guess, 400.f);
+	FVector At = ClearSpot(Near + Ahead * Distance, 400.f);
+	float BestScore = MAX_flt;
+	FCollisionQueryParams Query;
+	Query.AddIgnoredActor(Player.Get());
+	for (int32 Angle = -180; Angle < 180; Angle += 20)
+	{
+		const FVector Direction = Ahead.RotateAngleAxis(Angle, FVector::UpVector);
+		const FVector Spot = ClearSpot(Near + Direction * Distance, 200.f);
+		float Forest = VertexAt(Spot).Forest;
+		for (int32 k = 0; k < 6; ++k)
+		{
+			Forest += VertexAt(Spot + FRotator(0.f, k * 60.f, 0.f).Vector() * 600.f).Forest;
+		}
+		FHitResult Hit;
+		const bool bHidden = GetWorld()->LineTraceSingleByChannel(Hit, Near + FVector(0.f, 0.f, 90.f), Spot + FVector(0.f, 0.f, 110.f), ECC_Visibility, Query);
+		const float Score = Forest / 7.f + (bHidden ? 1.f : 0.f) + FMath::Abs(Angle) / 1000.f;
+		if (Score < BestScore)
+		{
+			BestScore = Score;
+			At = Spot;
+		}
+	}
 	// Face the deer away from the player so a crouched approach from behind is possible.
 	const float AwayYaw = (At - Near).GetSafeNormal2D().Rotation().Yaw;
 	ASapienEntityActor* Deer = GetWorld()->SpawnActor<ASapienEntityActor>(At, FRotator(0.f, AwayYaw, 0.f));
