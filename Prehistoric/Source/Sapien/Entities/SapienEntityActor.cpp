@@ -239,13 +239,13 @@ bool ASapienEntityActor::InitFromDef(const FSapienEntityDef& Def)
 	Body->SetCullDistance(30000.f);
 	Body->SetRelativeScale3D(FVector(Scale));
 
-	// The hit box wraps the model and the mesh origin is moved so that its lowest point is the actor's ground point.
+	// The hit box wraps the model: its bottom is the ground, so centring the mesh bounds on it puts the feet on the ground.
 	const FBoxSphereBounds Bounds = Mesh->GetBounds();
 	const FRotator Facing(0.f, Species->YawOffset, 0.f);
 	const FVector Extent = Facing.RotateVector(Bounds.BoxExtent * Scale).GetAbs();
 	const FVector Centre = Facing.RotateVector(Bounds.Origin * Scale);
 	HitBox->SetBoxExtent(FVector(Extent.X * 0.8f, FMath::Max(Extent.Y * 0.7f, 8.f), Extent.Z));
-	Body->SetRelativeLocationAndRotation(FVector(-Centre.X, -Centre.Y, -Centre.Z - Extent.Z), Facing);
+	Body->SetRelativeLocationAndRotation(-Centre, Facing);
 
 	SteerYaw = FMath::FRandRange(0.f, 360.f);
 	Place(FVector2D(GetActorLocation()), SteerYaw, 0.f);
@@ -726,6 +726,11 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 		AActor* Victim = Target.Get();
 		if (Species->Temper == ETemper::Companion)
 		{
+			if (StateTime <= 0.f)
+			{
+				Enter(ESapienCreatureState::Idle, 4.f); // the person got out of sight
+				break;
+			}
 			Move(DeltaSeconds, Species->Run * 0.8f);
 			break;
 		}
