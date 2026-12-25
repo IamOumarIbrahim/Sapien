@@ -1,0 +1,62 @@
+{
+ "Deer": {
+  "walk": 54.0,
+  "run": 337.8,
+  "height": 197.9
+ },
+ "Wolf": {
+  "walk": 43.0,
+  "run": 249.7,
+  "height": 104.3
+ },
+ "Boar": {
+  "walk": 39.8,
+  "run": 248.5,
+  "height": 100.3
+ },
+ "Ibex": {
+  "walk": 49.9,
+  "run": 301.0,
+  "height": 122.0
+ },
+ "Bear": {
+  "walk": 73.0,
+  "run": 456.4,
+  "height": 169.6
+ },
+ "Hare": {
+  "walk": 69.7,
+  "run": 448.2,
+  "height": 49.8
+ },
+ "Hyena": {
+  "walk": 45.3,
+  "run": 263.2,
+  "height": 95.3
+ },
+ "Lioness": {
+  "walk": 54.6,
+  "run": 341.3,
+  "height": 109.4
+ },
+ "Goose": {
+  "walk": 18.0,
+  "run": 103.1,
+  "height": 62.1
+ },
+ "Porcupine": {
+  "walk": 24.8,
+  "run": 154.9,
+  "height": 50.7
+ },
+ "Crocodile": {
+  "walk": 56.2,
+  "run": 172.8,
+  "height": 90.3
+ },
+ "Sabertooth": {
+  "walk": 61.3,
+  "run": 370.1,
+  "height": 127.1
+ }
+}

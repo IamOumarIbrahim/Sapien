@@ -2,6 +2,7 @@
 #include "World/SapienBiomeWorld.h"
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
+#include "Entities/SapienCraftingTableActor.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/FileManager.h"
@@ -37,6 +38,15 @@ namespace
 		{ TEXT("walk_route"),       FVector(0, 0, 100),          FVector(5200, 0, 100),       -15.f, 0.f,  30.f, Morning },
 		{ TEXT("overview"),         FVector(6000, -19000, 14000),FVector(6000, -19000, 14000),130.f, -28.f, 0.f, Morning },
 		{ TEXT("spawn_night"),      FVector(0, 0, 100),          FVector(0, 0, 100),          0.f,   8.f,   0.f, Night },
+		{ TEXT("close_camp"),       FVector(-20, -130, 190),     FVector(-20, -130, 190),     180.f, -24.f, 0.f, Morning },
+		{ TEXT("close_nest"),       FVector(1140, -1250, 110),   FVector(1140, -1250, 110),   0.f,   -42.f, 0.f, Morning },
+		{ TEXT("close_ribcage"),    FVector(1700, -350, 260),    FVector(1700, -350, 260),    -93.f, -22.f, 0.f, Morning },
+		{ TEXT("close_fossil"),     FVector(1780, -350, 150),    FVector(1780, -350, 150),    0.f,   -38.f, 0.f, Morning },
+		{ TEXT("meadow"),           FVector(-3000, 2500, 120),   FVector(-3000, 2500, 120),   35.f,  -9.f,  0.f, Morning },
+		{ TEXT("north_lake"),       FVector(3500, 28000, 700),   FVector(3500, 28000, 700),   55.f,  -9.f,  0.f, Morning },
+		{ TEXT("south_canyon"),     FVector(-9000, -36000, 900), FVector(-9000, -36000, 900), -35.f, -14.f, 0.f, Morning },
+		{ TEXT("animals"),          FVector(3400, 1100, 220),    FVector(3400, 1100, 220),    32.f,  -9.f,  0.f, Morning },
+		{ TEXT("square_top"),       FVector(0, 0, 135000),       FVector(0, 0, 135000),       0.f,   -89.f, 0.f, Morning },
 	};
 
 	constexpr double Warmup = 6.0;
@@ -91,7 +101,17 @@ void USapienBenchmarkSubsystem::PlaceCamera(float Alpha)
 	const FBenchView& V = Views[View];
 	FVector Pos = FMath::Lerp(V.From, V.To, Alpha);
 	Pos.Z += Terrain->GetTerrainHeightAt(Pos.X, Pos.Y);
-	const FRotator Look(V.Pitch, V.Yaw + V.YawSweep * FMath::Sin(Alpha * 2.f * PI), 0.f);
+	FRotator Look(V.Pitch, V.Yaw + V.YawSweep * FMath::Sin(Alpha * 2.f * PI), 0.f);
+	Char->SetActorHiddenInGame(V.From.Z > 50000.f);
+	// The camp is placed at run time, so this view follows the crafting table.
+	if (FCString::Strcmp(V.Name, TEXT("close_camp")) == 0)
+	{
+		if (TActorIterator<ASapienCraftingTableActor> Table{ GetWorld() })
+		{
+			Pos = Table->GetActorLocation() + FVector(330.f, -110.f, 190.f);
+			Look = FRotator(-24.f, 180.f, 0.f);
+		}
+	}
 	Char->SetActorLocationAndRotation(Pos, FRotator(0.f, Look.Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
 	PC->SetControlRotation(Look);
 }

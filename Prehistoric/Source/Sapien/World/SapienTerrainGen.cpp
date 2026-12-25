@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <thread>
 
 namespace SapienTerrain
 {
@@ -102,12 +103,24 @@ namespace
 		{  452,   2,  0.0f, 16.f, 16, 0.10f, 1.8f },
 		{  510,   4,  0.0f, 26.f, 20, 0.08f, 2.5f },
 	};
-	constexpr int NR = int(sizeof(RiverCtrl) / sizeof(R));
+	// northern river: NW range -> marsh lake -> north coast
+	const R NorthCtrl[] = {
+		{ -500, 440, 29.0f, 2.0f,  3, 0.80f, 0.8f },
+		{ -420, 405, 24.0f, 2.6f,  5, 0.70f, 1.0f },
+		{ -330, 425, 19.0f, 3.2f,  8, 0.50f, 1.1f },
+		{ -205, 372, 12.5f, 4.0f, 10, 0.34f, 1.2f },
+		{  -90, 352,  6.0f, 4.5f, 16, 0.22f, 1.2f },
+		{   20, 318,  4.4f, 5.0f, 26, 0.14f, 1.3f },
+		{   95, 322,  4.2f, 6.0f, 30, 0.12f, 1.3f },
+		{  190, 368,  3.0f, 6.0f, 22, 0.14f, 1.4f },
+		{  300, 385,  1.6f, 7.0f, 18, 0.15f, 1.4f },
+		{  410, 430,  0.3f, 9.0f, 12, 0.12f, 1.5f },
+		{  470, 438,  0.0f, 16.f, 16, 0.10f, 1.8f },
+		{  520, 445,  0.0f, 24.f, 20, 0.08f, 2.5f },
+	};
 
-	const std::vector<R>& River()
+	std::vector<R> Spline(const R* Ctrl, int NR)
 	{
-		static const std::vector<R> Out = []
-		{
 			std::vector<R> O;
 			auto Cr = [](float a, float b, float c, float d, float t)
 			{
@@ -115,8 +128,8 @@ namespace
 			};
 			for (int i = 0; i + 1 < NR; ++i)
 			{
-				const R& A = RiverCtrl[std::max(i - 1, 0)]; const R& B = RiverCtrl[i];
-				const R& C = RiverCtrl[i + 1]; const R& D = RiverCtrl[std::min(i + 2, NR - 1)];
+				const R& A = Ctrl[std::max(i - 1, 0)]; const R& B = Ctrl[i];
+				const R& C = Ctrl[i + 1]; const R& D = Ctrl[std::min(i + 2, NR - 1)];
 				const int N = std::max(2, int(std::hypot(C.x - B.x, C.y - B.y) / 3.f));
 				for (int k = 0; k < N; ++k)
 				{
@@ -131,17 +144,22 @@ namespace
 					O.push_back(p);
 				}
 			}
-			O.push_back(RiverCtrl[NR - 1]);
+			O.push_back(Ctrl[NR - 1]);
 			return O;
-		}();
-		return Out;
+	}
+
+	const std::vector<R>& River(int Which)
+	{
+		static const std::vector<R> Main = Spline(RiverCtrl, int(sizeof(RiverCtrl) / sizeof(R)));
+		static const std::vector<R> North = Spline(NorthCtrl, int(sizeof(NorthCtrl) / sizeof(R)));
+		return Which ? North : Main;
 	}
 
 	struct RiverHit { float d; R p; };
 
-	RiverHit NearestRiver(float x, float y)
+	RiverHit NearestRiver(float x, float y, int Which)
 	{
-		const std::vector<R>& P = River();
+		const std::vector<R>& P = River(Which);
 		float Best = 1e18f; size_t Bi = 0; float Bt = 0;
 		for (size_t i = 0; i + 1 < P.size(); ++i)
 		{
@@ -165,7 +183,9 @@ namespace
 	{
 		return 452.f + 13.f * std::sin(y * 0.019f + 0.4f) + 8.f * std::cos(y * 0.047f - 1.f)
 		     + 16.f * Fbm(y * 0.017f, 3.1f, 3, 641)
-		     + 44.f * std::exp(-((y - 128.f) * (y - 128.f)) / (30.f * 30.f));
+		     + 44.f * std::exp(-((y - 128.f) * (y - 128.f)) / (30.f * 30.f))
+		     - 48.f * std::exp(-((y + 372.f) * (y + 372.f)) / (55.f * 55.f))
+		     + 30.f * std::exp(-((y - 545.f) * (y - 545.f)) / (26.f * 26.f));
 	}
 
 	constexpr float LakeX = -193.f, LakeY = 42.f, LakeWL = 17.f;
@@ -179,6 +199,14 @@ namespace
 	{
 		return std::hypot(x - PondX, (y - PondY) * 1.3f) / 19.f + 0.2f * Fbm(x * 0.08f, y * 0.08f, 2, 812);
 	}
+	// marsh lake on the northern river, and a mountain tarn in the south west
+	struct LakeDef { float x, y, rx, ry, wl, depth; };
+	const LakeDef Lakes[] = { { 62, 321, 52, 34, 4.3f, 2.4f }, { -415, -395, 34, 27, 27.0f, 5.0f } };
+	float LakeShape(const LakeDef& L, float x, float y)
+	{
+		const float ex = (x - L.x) / L.rx, ey = (y - L.y) / L.ry;
+		return std::sqrt(ex * ex + ey * ey) + 0.25f * Fbm(x * 0.04f, y * 0.04f, 3, 813);
+	}
 	constexpr float GeyX = -335.f, GeyY = 82.f;
 	constexpr float VolX = -468.f, VolY = 112.f;
 
@@ -187,7 +215,8 @@ namespace
 	float DuneMask(float x, float y)
 	{
 		return Sm(195, 285, x + 48 * Fbm(x * .017f, y * .017f, 3, 31)) * (1 - Sm(385, 425, x))
-		     * (1 - Sm(-85, -45, y + 22 * Fbm(x * .025f, y * .025f, 2, 32)));
+		     * (1 - Sm(-85, -45, y + 22 * Fbm(x * .025f, y * .025f, 2, 32)))
+		     * Sm(-430, -350, y + 40 * Fbm(x * .012f, y * .012f, 2, 33));
 	}
 
 	float Regional(float x)
@@ -239,6 +268,39 @@ namespace
 			};
 			const float M = SMax(SMax(Range(South, 7, 108, 80), Range(Glac, 4, 55, 75), 6.f), Range(North, 5, 62, 80), 6.f);
 			h += std::max(0.f, M);
+
+			static const P3 FarNorth[] = { {-660,520,40},{-545,545,78},{-430,515,55},{-330,560,66},{-215,530,32},{-90,575,12} };
+			static const P3 FarSouth[] = { {-660,-520,48},{-540,-545,72},{-430,-505,50},{-340,-548,62},{-215,-515,28},{-80,-570,10} };
+			static const P3 Spine[]    = { {-560,285,26},{-455,262,38},{-360,285,22},{-285,262,9} };
+			static const P3 SouthSpur[]= { {-545,-265,30},{-470,-295,44},{-380,-262,24},{-300,-290,8} };
+			const float M2 = SMax(SMax(Range(FarNorth, 6, 95, 80), Range(FarSouth, 6, 80, 95), 6.f),
+			                      SMax(Range(Spine, 4, 55, 50), Range(SouthSpur, 4, 50, 58), 6.f), 6.f);
+			h += std::max(0.f, M2);
+		}
+
+		// flat-topped mesas with rocky rims
+		{
+			static const float Mesa[][4] = { {215,515,62,17}, {315,540,34,12}, {168,-285,48,14}, {250,-335,26,10}, {-40,520,40,11} };
+			for (const auto& Ms : Mesa)
+			{
+				const float r = std::hypot(wx - Ms[0], (wy - Ms[1]) * 1.25f) * (1.f + 0.35f * Fbm(x * .03f, y * .03f, 3, 681)) / Ms[2];
+				if (r < 1.6f)
+				{
+					h += Ms[3] * (0.82f * (1.f - Sm(0.78f, 0.98f, r)) + 0.18f * (1.f - Sm(0.95f, 1.6f, r)));
+				}
+			}
+		}
+
+		// dry canyon across the southern temperate land
+		{
+			static const P3 Can[] = { {-300,-395,0},{-190,-430,9},{-70,-385,15},{45,-440,15},{150,-425,11},{275,-480,5},{360,-470,0} };
+			float Depth; const float d = Poly(Can, 7, x + 20.f * Fbm(x * .02f, y * .02f, 3, 691), y + 20.f * Fbm(x * .02f + 5.f, y * .02f, 3, 692), Depth);
+			if (d < 42.f)
+			{
+				const float Wall = 1.f - Sm(9.f, 30.f, d + 6.f * Ridged(x * .06f, y * .06f, 3, 693));
+				const float Ledge = std::floor(Wall * 4.f) / 4.f;
+				h -= Depth * Mix(Wall, Ledge + 0.25f * Sm(0.5f, 1.f, Wall * 4.f - std::floor(Wall * 4.f)), 0.6f);
+			}
 		}
 
 		// volcano edifice: concave flanks, radial gullies, breached crater
@@ -327,7 +389,7 @@ namespace
 				const float Cliff = Sm(-5, 6, d + 5.f * Fbm(x * .08f, y * .08f, 3, 656));
 				h = std::max(h, Mix(h + Head, -3.f, Cliff));
 			}
-			static const float Isl[][4] = { {538,-112,36,13}, {572,-52,17,6}, {532,82,25,9}, {556,104,11,4} };
+			static const float Isl[][4] = { {538,-112,36,13}, {572,-52,17,6}, {532,82,25,9}, {556,104,11,4}, {548,268,24,10}, {578,238,12,5}, {534,-372,34,12}, {566,-452,16,7} };
 			for (const auto& I : Isl)
 			{
 				const float r = std::hypot(x - I[0], (y - I[1]) * 1.2f) * (1.f + 0.35f * Fbm(x * .05f, y * .05f, 3, 661)) / I[2];
@@ -357,7 +419,7 @@ namespace
 		// far field: ranges and hills closing the horizon (sea stays open to the east)
 		{
 			const float ox = std::max(0.f, std::max(-600.f - x, x - 600.f));
-			const float oy = std::max(0.f, std::fabs(y) - 200.f);
+			const float oy = std::max(0.f, std::fabs(y) - 600.f);
 			const float Out = std::hypot(ox, oy);
 			if (Out > 0.f)
 			{
@@ -370,6 +432,16 @@ namespace
 
 		h += Fbm(x * 0.11f, y * 0.11f, 3, 909) * (0.35f * High + 0.22f * Temp + 0.07f);
 		return h;
+	}
+
+	// Runs Row(j) for every j on all cores. Every row is independent, so the result stays deterministic.
+	template <typename F>
+	void ParallelRows(int Rows, F Row)
+	{
+		const int N = std::max(1u, std::thread::hardware_concurrency());
+		std::vector<std::thread> Threads;
+		for (int t = 0; t < N; ++t) Threads.emplace_back([=]() { for (int j = t; j < Rows; j += N) Row(j); });
+		for (std::thread& T : Threads) T.join();
 	}
 
 	// ---------------------------------------------------------------- erosion
@@ -454,13 +526,18 @@ namespace
 		Water = NoWater;
 		const float Sx = ShoreX(y);
 		const float Natural = h;
-		const RiverHit Rv = NearestRiver(x, y);
+		float MainD = 1e9f, MainHw = 0.f;
+		for (int Which = 0; Which < 2; ++Which)
+		{
+			// the northern river only exists in the north
+			if (Which == 1 && y < 200.f) break;
+		const RiverHit Rv = NearestRiver(x, y, Which);
 		const R& p = Rv.p;
 		// uneven banks: pools, narrows and point bars
 		const float d = Rv.d * (1.f + 0.20f * Fbm(x * .07f, y * .07f, 3, 921) + 0.32f * Fbm(x * .022f, y * .022f, 2, 924));
-		if (x > -455.f && d < p.hw + p.fp + 90.f)
+		if (x > (Which ? -505.f : -455.f) && d < p.hw + p.fp + 90.f)
 		{
-			const float Fade = Sm(-455, -430, x);
+			const float Fade = Which ? Sm(-505, -480, x) * Sm(200, 240, y) : Sm(-455, -430, x);
 			float Ceil;
 			if (d < p.hw) Ceil = p.wl - p.depth * (1.f - (d / p.hw) * (d / p.hw)) - 0.15f;
 			else if (d < p.hw + p.fp) Ceil = p.wl + 0.15f + 0.9f * Sm(p.hw, p.hw + 3.f, d) + 0.35f * Fbm(x * .05f, y * .05f, 3, 922) * Sm(p.hw + 1, p.hw + 6, d);
@@ -482,17 +559,26 @@ namespace
 			if (d < p.hw + 1.2f && x < Sx + 6.f && h < p.wl) Water = p.wl;
 		}
 
+			if (d - p.hw < MainD - MainHw) { MainD = d; MainHw = p.hw; }
+		}
 		const float Le = LakeE(x, y);
 		if (Le < 1.6f && x < -153.f)
 		{
 			if (Le < 1.f) { h = std::min(h, LakeWL - 0.3f - 3.6f * (1.f - Le * Le)); Water = LakeWL; }
-			else if (d > p.hw + 0.5f) { h = SMax(h, Mix(LakeWL + 0.55f, std::min(h, LakeWL + 0.55f), Sm(1.25f, 1.6f, Le)), 0.4f); }
+			else if (MainD > MainHw + 0.5f) { h = SMax(h, Mix(LakeWL + 0.55f, std::min(h, LakeWL + 0.55f), Sm(1.25f, 1.6f, Le)), 0.4f); }
 		}
 		const float Pe = PondE(x, y);
 		if (Pe < 1.8f)
 		{
 			if (Pe < 1.f) { h = std::min(h, PondWL - 0.2f - 2.2f * (1.f - Pe * Pe)); Water = PondWL; }
 			else h = Mix(h, PondWL + 0.35f + (Pe - 1.f) * 1.2f, 1.f - Sm(1.2f, 1.8f, Pe));
+		}
+		for (const LakeDef& L : Lakes)
+		{
+			const float E = LakeShape(L, x, y);
+			if (E >= 1.7f) continue;
+			if (E < 1.f) { h = std::min(h, L.wl - 0.25f - L.depth * (1.f - E * E)); Water = L.wl; }
+			else if (MainD > MainHw + 0.5f) { h = Mix(h, L.wl + 0.4f + (E - 1.f) * 2.f, 1.f - Sm(1.2f, 1.7f, E)); }
 		}
 		if (std::hypot(x - GeyX, y - GeyY) < 6.5f) { const float z = Regional(GeyX) + 5.4f; if (h < z) Water = z; }
 
@@ -509,7 +595,8 @@ namespace
 		auto H = [&](int i, int j) { return G.At(std::min(std::max(i, 0), W - 1), std::min(std::max(j, 0), D - 1)).H; };
 		auto Wat = [&](int i, int j) { return G.At(std::min(std::max(i, 0), W - 1), std::min(std::max(j, 0), D - 1)).Water; };
 		const int R4 = std::max(1, int(5.f / G.Cell));
-		for (int j = 0; j < D; ++j)
+		ParallelRows(D, [&](int j)
+		{
 			for (int i = 0; i < W; ++i)
 			{
 				Vertex& v = G.At(i, j);
@@ -554,6 +641,7 @@ namespace
 				const float Band = Sm(-250, -150, x) * (1 - Sm(120, 240, x + 30 * n2));
 				v.Forest = Wood * std::max(Band, 0.6f * (1 - Sm(20, 34, h)) * (1 - Sm(-250, -150, x))) * (1 - v.Sand);
 			}
+		});
 	}
 
 	void Fill(Grid& G, int W, int D, float MinX, float MinY, float Cell)
@@ -567,21 +655,25 @@ namespace
 		World Wd;
 		Grid& O = Wd.Outer;
 		Fill(O, OX, OY, OX0, OY0, OStep);
-		for (int j = 0; j < OY; ++j)
+		ParallelRows(OY, [&](int j)
+		{
 			for (int i = 0; i < OX; ++i)
 			{
 				Vertex& v = O.At(i, j);
 				const float x = OX0 + i * OStep, y = OY0 + j * OStep;
 				v.H = Carve(x, y, Shape(x, y), v.Water);
 			}
+		});
 
 		Grid& G = Wd.Inner;
 		Fill(G, NX, NY, X0, Y0, Step);
 		std::vector<float> H(size_t(NX) * NY);
-		for (int j = 0; j < NY; ++j)
+		ParallelRows(NY, [&](int j)
+		{
 			for (int i = 0; i < NX; ++i) H[j * NX + i] = Shape(X0 + i * Step, Y0 + j * Step);
+		});
 		const std::vector<float> Before = H;
-		Droplets(G, H, 170000);
+		Droplets(G, H, 510000);
 		for (size_t k = 0; k < H.size(); ++k)
 		{
 			const float x = X0 + float(k % NX) * Step, y = Y0 + float(k / NX) * Step;
@@ -591,14 +683,15 @@ namespace
 		}
 		Thermal(NX, NY, Step, H, 43.f, 14);
 
-		for (int j = 0; j < NY; ++j)
+		ParallelRows(NY, [&](int j)
+		{
 			for (int i = 0; i < NX; ++i)
 			{
 				Vertex& v = G.At(i, j);
 				const float x = X0 + i * Step, y = Y0 + j * Step;
-				float h = H[j * NX + i];
-				v.H = Carve(x, y, h, v.Water);
+				v.H = Carve(x, y, H[j * NX + i], v.Water);
 			}
+		});
 
 		// stitch the inner rim exactly onto the coarse far field
 		constexpr int Ratio = 8, Feather = 14;

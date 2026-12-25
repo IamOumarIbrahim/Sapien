@@ -6,10 +6,10 @@
 
 namespace SapienTerrain
 {
-	constexpr int NX = 961, NY = 321;                 // inner playable grid
-	constexpr float X0 = -600.f, Y0 = -200.f, Step = 1.25f;
-	constexpr int OX = 281, OY = 181;                 // coarse far-field grid around it
-	constexpr float OX0 = -1400.f, OY0 = -900.f, OStep = 10.f;
+	constexpr int NX = 961, NY = 961;                 // inner playable grid
+	constexpr float X0 = -600.f, Y0 = -600.f, Step = 1.25f;
+	constexpr int OX = 281, OY = 281;                 // coarse far-field grid around it
+	constexpr float OX0 = -1400.f, OY0 = -1400.f, OStep = 10.f;
 	constexpr float NoWater = -1000.f;
 
 	struct Vertex

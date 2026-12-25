@@ -12,6 +12,10 @@ class SAPIEN_API ASapienCraftingTableActor : public AActor
 {
 	GENERATED_BODY()
 
+protected:
+	virtual void BeginPlay() override;
+
+
 public:
 	ASapienCraftingTableActor();
 

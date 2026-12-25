@@ -1,6 +1,9 @@
 #include "Entities/SapienCampfireActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "World/SapienBiomeWorld.h"
+#include "EngineUtils.h"
 #include "Components/TextRenderComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
@@ -12,28 +15,49 @@ ASapienCampfireActor::ASapienCampfireActor()
 	FireMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FireMesh"));
 	RootComponent = FireMesh;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereAsset(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	if (SphereAsset.Succeeded())
-	{
-		FireMesh->SetStaticMesh(SphereAsset.Object);
-	}
-	FireMesh->SetWorldScale3D(FVector(0.6f));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Fire(TEXT("/Game/Environment/Crafted/SM_Prop_Campfire.SM_Prop_Campfire"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Flame(TEXT("/Game/Environment/Crafted/Materials/M_Flame.M_Flame"));
+	FireMesh->SetStaticMesh(Fire.Object);
 
-	if (UMaterialInterface* BaseMat = FireMesh->GetMaterial(0))
+	// Three crossed upright cards carry the animated flame.
+	for (int32 i = 0; i < 3; ++i)
 	{
-		if (UMaterialInstanceDynamic* DynMat = FireMesh->CreateAndSetMaterialInstanceDynamicFromMaterial(0, BaseMat))
-		{
-			const FLinearColor FireColor(1.0f, 0.35f, 0.05f);
-			DynMat->SetVectorParameterValue(TEXT("Color"), FireColor);
-			DynMat->SetVectorParameterValue(TEXT("BaseColor"), FireColor);
-		}
+		UStaticMeshComponent* Card = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Flame%d"), i));
+		Card->SetupAttachment(FireMesh);
+		Card->SetStaticMesh(Plane.Object);
+		Card->SetMaterial(0, Flame.Object);
+		Card->SetRelativeLocationAndRotation(FVector(0.f, 0.f, 38.f), FRotator(0.f, i * 60.f, 90.f));
+		Card->SetRelativeScale3D(FVector(0.5f, 0.68f, 1.f));
+		Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Card->SetCastShadow(false);
 	}
+
+	UPointLightComponent* Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
+	Glow->SetupAttachment(FireMesh);
+	Glow->SetRelativeLocation(FVector(0.f, 0.f, 55.f));
+	Glow->SetLightColor(FLinearColor(1.f, 0.45f, 0.12f));
+	Glow->SetIntensityUnits(ELightUnits::Candelas);
+	Glow->SetIntensity(18.f);
+	Glow->SetAttenuationRadius(900.f);
+	Glow->SetCastShadows(false);
 
 	LabelText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelText"));
 	LabelText->SetupAttachment(RootComponent);
-	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 65.f));
+	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 100.f));
 	LabelText->SetHorizontalAlignment(EHTA_Center);
 	LabelText->SetWorldSize(24.f);
 	LabelText->SetTextRenderColor(FColor::Orange);
 	LabelText->SetText(FText::FromString(TEXT("Fire")));
+}
+
+void ASapienCampfireActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (TActorIterator<ASapienBiomeWorld> Terrain{ GetWorld() })
+	{
+		FVector At = GetActorLocation();
+		At.Z = Terrain->GetTerrainHeightAt(At.X, At.Y);
+		SetActorLocation(At);
+	}
 }

@@ -12,6 +12,10 @@ class SAPIEN_API ASapienCampfireActor : public AActor
 {
 	GENERATED_BODY()
 
+protected:
+	virtual void BeginPlay() override;
+
+
 public:
 	ASapienCampfireActor();
 

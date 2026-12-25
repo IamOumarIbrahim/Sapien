@@ -5,10 +5,16 @@
 #include "Entities/SapienEntityTypes.h"
 #include "SapienEntityActor.generated.h"
 
-class UStaticMeshComponent;
+class UBoxComponent;
 class USkeletalMeshComponent;
-class UTextRenderComponent;
+class UInstancedStaticMeshComponent;
+class UAnimSequence;
+struct FSapienSpecies;
 
+UENUM()
+enum class ESapienCreatureState : uint8 { Idle, Wander, Graze, Drink, Rest, Flee, Chase, Attack, Dead };
+
+/** A living creature: needs, daily rhythm, herding, fleeing, hunting and death. Insects run as a small swarm. */
 UCLASS()
 class SAPIEN_API ASapienEntityActor : public AActor
 {
@@ -17,17 +23,16 @@ class SAPIEN_API ASapienEntityActor : public AActor
 public:
 	ASapienEntityActor();
 
-	void InitFromDef(const FSapienEntityDef& Def);
-	void UpdateHealthText();
+	/** Returns false, and destroys the actor, for species that have no model yet. */
+	bool InitFromDef(const FSapienEntityDef& Def);
+	void ApplyHit(float Damage, const AActor* Attacker);
+	virtual void Tick(float DeltaSeconds) override;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
-	TObjectPtr<UStaticMeshComponent> SphereMesh;
+	bool IsAlive() const { return State != ESapienCreatureState::Dead; }
+	ESapienEntityType GetType() const { return Type; }
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
-	TObjectPtr<USkeletalMeshComponent> SkeletalMesh;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
-	TObjectPtr<UTextRenderComponent> HealthText;
+	/** Centre of the herd's home range; wandering stays around it. */
+	FVector Home = FVector::ZeroVector;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
 	FString EntityName;
@@ -40,4 +45,42 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Entity")
 	float MaxHealth = 0.f;
+
+private:
+	UPROPERTY()
+	TObjectPtr<UBoxComponent> HitBox;
+
+	UPROPERTY()
+	TObjectPtr<USkeletalMeshComponent> Body;
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> Swarm;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UAnimSequence>> Clips;
+
+	const FSapienSpecies* Species = nullptr;
+	ESapienEntityType Type = ESapienEntityType::Boar;
+	ESapienCreatureState State = ESapienCreatureState::Idle;
+	TWeakObjectPtr<AActor> Target;   // prey being chased, or whatever is being fled from
+	FVector Goal = FVector::ZeroVector;
+	float StateTime = 0.f;           // seconds left in the current state
+	float Hunger = 0.f, Thirst = 0.f;
+	float SenseTimer = 0.f, AttackCooldown = 0.f, SteerYaw = 0.f, ProbeTimer = 0.f;
+	float Scale = 1.f;
+	int32 ClipIndex = -1;
+
+	void Think();
+	void Enter(ESapienCreatureState NewState, float Seconds);
+	void Play(int32 Clip, bool bLoop, float Rate = 1.f);
+	void Move(float DeltaSeconds, float Speed);
+	void Place(const FVector2D& Position, float Yaw, float DeltaSeconds);
+	void TickSwarm(float DeltaSeconds);
+	bool IsActiveNow() const;
+	bool FindGoal(float Radius, bool bNearWater);
+	bool CanStandAt(const FVector2D& Position) const;
+	void Alarm(const AActor* Threat);
 };
+
+/** Fills the world with herds and packs in the habitats that suit them. */
+void SpawnSapienWildlife(UWorld& World);

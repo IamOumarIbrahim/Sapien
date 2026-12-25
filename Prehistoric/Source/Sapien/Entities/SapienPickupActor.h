@@ -12,6 +12,10 @@ class SAPIEN_API ASapienPickupActor : public AActor
 {
 	GENERATED_BODY()
 
+protected:
+	virtual void BeginPlay() override;
+
+
 public:
 	ASapienPickupActor();
 

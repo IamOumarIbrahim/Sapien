@@ -662,15 +662,10 @@ void ASapienCharacter::PerformAttack()
 			if (ASapienEntityActor* Entity = Cast<ASapienEntityActor>(Hit.GetActor()))
 			{
 				if (Entity->bHasHealth)
-				{
-					const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 25.f * 0.85f : 25.f;
-					Entity->Health = FMath::Max(0.f, Entity->Health - Dmg);
-					Entity->UpdateHealthText();
-					if (Entity->Health <= 0.f)
-					{
-						Entity->Destroy();
-					}
-				}
+			{
+				const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 25.f * 0.85f : 25.f;
+				Entity->ApplyHit(Dmg, this);
+			}
 			}
 		}
 	}
@@ -696,15 +691,10 @@ void ASapienCharacter::PerformHeavyAttack()
 			if (ASapienEntityActor* Entity = Cast<ASapienEntityActor>(Hit.GetActor()))
 			{
 				if (Entity->bHasHealth)
-				{
-					const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 50.f * 0.85f : 50.f;
-					Entity->Health = FMath::Max(0.f, Entity->Health - Dmg);
-					Entity->UpdateHealthText();
-					if (Entity->Health <= 0.f)
-					{
-						Entity->Destroy();
-					}
-				}
+			{
+				const float Dmg = (GetFatigueState() >= EFatigueState::Exhausted) ? 50.f * 0.85f : 50.f;
+				Entity->ApplyHit(Dmg, this);
+			}
 			}
 		}
 	}

@@ -1,5 +1,7 @@
 #include "Entities/SapienPickupActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "World/SapienBiomeWorld.h"
+#include "EngineUtils.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -12,30 +14,30 @@ ASapienPickupActor::ASapienPickupActor()
 	SphereMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SphereMesh"));
 	RootComponent = SphereMesh;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereAsset(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	if (SphereAsset.Succeeded())
-	{
-		SphereMesh->SetStaticMesh(SphereAsset.Object);
-	}
-	SphereMesh->SetWorldScale3D(FVector(0.35f));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Stick(TEXT("/Game/Environment/PropsRealistic/dry_branches_medium_01/dry_branches_medium_01_1k/StaticMeshes/dry_branches_medium_01_b.dry_branches_medium_01_b"));
+	SphereMesh->SetStaticMesh(Stick.Object);
+	SphereMesh->SetWorldScale3D(FVector(0.7f));
 	SphereMesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 	SphereMesh->SetCollisionResponseToAllChannels(ECR_Overlap);
-
-	if (UMaterialInterface* BaseMat = SphereMesh->GetMaterial(0))
-	{
-		if (UMaterialInstanceDynamic* DynMat = SphereMesh->CreateAndSetMaterialInstanceDynamicFromMaterial(0, BaseMat))
-		{
-			const FLinearColor BrownColor(0.45f, 0.28f, 0.12f);
-			DynMat->SetVectorParameterValue(TEXT("Color"), BrownColor);
-			DynMat->SetVectorParameterValue(TEXT("BaseColor"), BrownColor);
-		}
-	}
+	// The line-of-sight interaction trace must still hit a thin stick.
+	SphereMesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
 
 	LabelText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelText"));
 	LabelText->SetupAttachment(RootComponent);
-	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 45.f));
+	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
 	LabelText->SetHorizontalAlignment(EHTA_Center);
 	LabelText->SetWorldSize(22.f);
 	LabelText->SetTextRenderColor(FColor::White);
 	LabelText->SetText(FText::FromString(TEXT("Stick [E]")));
+}
+
+void ASapienPickupActor::BeginPlay()
+{
+	Super::BeginPlay();
+	if (TActorIterator<ASapienBiomeWorld> Terrain{ GetWorld() })
+	{
+		FVector At = GetActorLocation();
+		At.Z = Terrain->GetTerrainHeightAt(At.X, At.Y);
+		SetActorLocation(At);
+	}
 }
