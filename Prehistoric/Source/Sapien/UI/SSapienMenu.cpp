@@ -1,5 +1,8 @@
 #include "UI/SSapienMenu.h"
 #include "World/SapienBiomeWorld.h"
+#include "Audio/SapienAudioSubsystem.h"
+#include "Widgets/Input/SSlider.h"
+#include "GameFramework/GameUserSettings.h"
 #include "Styling/CoreStyle.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Widgets/Input/SButton.h"
@@ -53,6 +56,33 @@ void SSapienMenu::Construct(const FArguments& InArgs)
 		return FText::Format(LOCTEXT("Distance", "Render Distance: {0}"), FText::FromString(ASapienBiomeWorld::GetRenderDistanceName()));
 	});
 	Add(MakeButton(Distance, InArgs._OnRenderDistance, true));
+	const TAttribute<FText> Screen = TAttribute<FText>::CreateLambda([]()
+	{
+		return GSystemResolution.WindowMode == EWindowMode::Windowed
+			? LOCTEXT("FullscreenOff", "Fullscreen: Off") : LOCTEXT("FullscreenOn", "Fullscreen: On");
+	});
+	Add(MakeButton(Screen, FSimpleDelegate::CreateLambda([]()
+	{
+		UGameUserSettings* Settings = GEngine->GetGameUserSettings();
+		const bool bGoFull = GSystemResolution.WindowMode == EWindowMode::Windowed;
+		Settings->SetFullscreenMode(bGoFull ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
+		Settings->SetScreenResolution(bGoFull ? Settings->GetDesktopResolution() : FIntPoint(1600, 900));
+		Settings->ApplyResolutionSettings(false);
+		Settings->SaveSettings();
+	}), true));
+	const TAttribute<FText> Mute = TAttribute<FText>::CreateLambda([]()
+	{
+		return FSapienAudioSettings::Get().bMuted ? LOCTEXT("SoundOff", "Sound: Off") : LOCTEXT("SoundOn", "Sound: On");
+	});
+	Add(MakeButton(Mute, FSimpleDelegate::CreateLambda([]()
+	{
+		FSapienAudioSettings& S = FSapienAudioSettings::Get();
+		S.bMuted = !S.bMuted;
+		S.Save();
+	}), true));
+	Add(MakeVolume(LOCTEXT("Master", "Master"), &FSapienAudioSettings::Master));
+	Add(MakeVolume(LOCTEXT("Ambience", "Ambience"), &FSapienAudioSettings::Ambience));
+	Add(MakeVolume(LOCTEXT("Effects", "Effects"), &FSapienAudioSettings::Effects));
 	Add(MakeButton(LOCTEXT("Quit", "Quit"), InArgs._OnQuit, true));
 
 	ChildSlot
@@ -91,6 +121,35 @@ TSharedRef<SWidget> SSapienMenu::MakeButton(const TAttribute<FText>& Label, cons
 		*Out = Button;
 	}
 	return Button;
+}
+
+TSharedRef<SWidget> SSapienMenu::MakeVolume(const FText& Label, float FSapienAudioSettings::* Level)
+{
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SBox).WidthOverride(150.f)
+			[
+				SNew(STextBlock)
+				.Text_Lambda([Label, Level]()
+				{
+					return FText::Format(LOCTEXT("Volume", "{0} {1}%"), Label, FMath::RoundToInt(FSapienAudioSettings::Get().*Level * 100.f));
+				})
+				.Font(FCoreStyle::GetDefaultFontStyle("Regular", 14))
+				.ColorAndOpacity(FLinearColor(0.85f, 0.80f, 0.70f))
+				.ShadowOffset(FVector2D(1.f, 1.f))
+				.ShadowColorAndOpacity(FLinearColor::Black)
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+		[
+			SNew(SSlider)
+			.StepSize(0.05f)
+			.Value_Lambda([Level]() { return FSapienAudioSettings::Get().*Level; })
+			.OnValueChanged_Lambda([Level](float Value) { FSapienAudioSettings::Get().*Level = Value; })
+			.OnMouseCaptureEnd_Lambda([]() { FSapienAudioSettings::Get().Save(); })
+			.OnControllerCaptureEnd_Lambda([]() { FSapienAudioSettings::Get().Save(); })
+		];
 }
 
 FReply SSapienMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)

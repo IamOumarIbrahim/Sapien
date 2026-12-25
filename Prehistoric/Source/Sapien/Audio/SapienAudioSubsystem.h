@@ -6,6 +6,18 @@
 
 class UAudioComponent;
 class USoundWave;
+
+/** Player volume settings, saved in GameUserSettings.ini. Levels are 0..1. */
+struct SAPIEN_API FSapienAudioSettings
+{
+	float Master = 1.f, Ambience = 1.f, Effects = 1.f;
+	bool bMuted = false;
+
+	static FSapienAudioSettings& Get();
+	void Save() const;
+	float AmbienceGain() const { return bMuted ? 0.f : Master * Ambience; }
+	float EffectsGain() const { return bMuted ? 0.f : Master * Effects; }
+};
 class USoundAttenuation;
 class UReverbEffect;
 class ASapienCharacter;

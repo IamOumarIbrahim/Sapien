@@ -1,4 +1,5 @@
 #include "Audio/SapienAudioSubsystem.h"
+#include "Misc/ConfigCacheIni.h"
 #include "SapienCharacter.h"
 #include "Entities/SapienEntityActor.h"
 #include "Entities/SapienCampfireActor.h"
@@ -146,6 +147,31 @@ USoundAttenuation* USapienAudioSubsystem::Attenuation(float Reach)
 	return A;
 }
 
+namespace { const TCHAR* AudioSection = TEXT("Sapien.Audio"); }
+
+FSapienAudioSettings& FSapienAudioSettings::Get()
+{
+	static FSapienAudioSettings Settings = []()
+	{
+		FSapienAudioSettings S;
+		GConfig->GetFloat(AudioSection, TEXT("Master"), S.Master, GGameUserSettingsIni);
+		GConfig->GetFloat(AudioSection, TEXT("Ambience"), S.Ambience, GGameUserSettingsIni);
+		GConfig->GetFloat(AudioSection, TEXT("Effects"), S.Effects, GGameUserSettingsIni);
+		GConfig->GetBool(AudioSection, TEXT("Muted"), S.bMuted, GGameUserSettingsIni);
+		return S;
+	}();
+	return Settings;
+}
+
+void FSapienAudioSettings::Save() const
+{
+	GConfig->SetFloat(AudioSection, TEXT("Master"), Master, GGameUserSettingsIni);
+	GConfig->SetFloat(AudioSection, TEXT("Ambience"), Ambience, GGameUserSettingsIni);
+	GConfig->SetFloat(AudioSection, TEXT("Effects"), Effects, GGameUserSettingsIni);
+	GConfig->SetBool(AudioSection, TEXT("Muted"), bMuted, GGameUserSettingsIni);
+	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
 void USapienAudioSubsystem::Cue(const UObject* Context, FName Name, float Volume)
 {
 	const UWorld* World = Context ? Context->GetWorld() : nullptr;
@@ -158,7 +184,7 @@ void USapienAudioSubsystem::Cue(const UObject* Context, FName Name, float Volume
 void USapienAudioSubsystem::Play2D(FName Name, float Volume, float Pitch)
 {
 	USoundWave* Wave = Pick(Name);
-	const float Gain = Volume * CVarVolume.GetValueOnGameThread();
+	const float Gain = Volume * CVarVolume.GetValueOnGameThread() * FSapienAudioSettings::Get().EffectsGain();
 	if (!Wave || Gain <= 0.f) return;
 	++Played.FindOrAdd(Name);
 	if (UAudioComponent* C = UGameplayStatics::SpawnSound2D(this, Wave, Gain, Pitch); C && bUnderwater)
@@ -171,7 +197,7 @@ void USapienAudioSubsystem::Play2D(FName Name, float Volume, float Pitch)
 void USapienAudioSubsystem::PlayAt(FName Name, const FVector& Location, float Volume, float Reach, float Pitch)
 {
 	USoundWave* Wave = Pick(Name);
-	const float Gain = Volume * CVarVolume.GetValueOnGameThread();
+	const float Gain = Volume * CVarVolume.GetValueOnGameThread() * FSapienAudioSettings::Get().EffectsGain();
 	if (!Wave || Gain <= 0.f) return;
 	++Played.FindOrAdd(Name);
 	UAudioComponent* C = UGameplayStatics::SpawnSoundAtLocation(this, Wave, Location, FRotator::ZeroRotator,
@@ -203,7 +229,7 @@ void USapienAudioSubsystem::LoopAt(FName Key, FName Sound, const FVector& Locati
 /** Fades every loop towards its target; a loop that reaches silence is stopped and freed. */
 void USapienAudioSubsystem::UpdateLoops(float DeltaTime)
 {
-	const float Master = CVarVolume.GetValueOnGameThread();
+	const float Master = CVarVolume.GetValueOnGameThread() * FSapienAudioSettings::Get().AmbienceGain();
 	for (auto& Pair : Loops)
 	{
 		FLoop& L = Pair.Value;

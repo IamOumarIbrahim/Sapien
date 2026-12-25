@@ -15,6 +15,8 @@
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
 #include "UI/SSapienMenu.h"
+#include "Containers/Ticker.h"
+#include "UnrealClient.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
@@ -50,6 +52,20 @@ void ASapienPlayerController::BeginPlay()
 		else
 		{
 			ShowMenu(false);
+			// -SapienMenuShot saves a picture of the title screen, UI included, then quits (visual checks).
+			if (FParse::Param(FCommandLine::Get(), TEXT("SapienMenuShot")))
+			{
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+				{
+					FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("menu.png"), true, false);
+					return false;
+				}), 12.f);
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
+				{
+					FPlatformMisc::RequestExit(false);
+					return false;
+				}), 15.f);
+			}
 		}
 	}
 	

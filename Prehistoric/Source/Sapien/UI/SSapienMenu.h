@@ -4,6 +4,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Styling/SlateTypes.h"
 
+struct FSapienAudioSettings;
+
 /** Title screen and pause menu. */
 class SSapienMenu : public SCompoundWidget
 {
@@ -26,6 +28,8 @@ public:
 
 private:
 	TSharedRef<SWidget> MakeButton(const TAttribute<FText>& Label, const FSimpleDelegate& Action, bool bEnabled, TSharedPtr<SWidget>* Out = nullptr);
+
+	TSharedRef<SWidget> MakeVolume(const FText& Label, float FSapienAudioSettings::* Level);
 
 	FButtonStyle ButtonStyle;
 	TSharedPtr<SWidget> PrimaryButton;
