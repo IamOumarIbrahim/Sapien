@@ -6,6 +6,7 @@
 
 class UProceduralMeshComponent;
 class UMaterialInterface;
+class UStaticMesh;
 
 UENUM()
 enum class ESapienBiome : uint8
@@ -39,6 +40,14 @@ public:
 	float GetTerrainHeightAt(float WorldX, float WorldY) const;
 
 private:
+	/** Raises (flood) or lowers (drought) every water surface, in cm. */
+public:
+	void SetWaterOffset(float Cm);
+
+private:
+	UPROPERTY()
+	UProceduralMeshComponent* WaterMesh = nullptr;
+
 	// Terrain extents and resolution live in SapienTerrainGen.h.
 	UPROPERTY()
 	UMaterialInterface* TerrainBiomeMaterial = nullptr;
@@ -46,6 +55,8 @@ private:
 	UPROPERTY()
 	UMaterialInterface* WaterMaterial = nullptr;
 
+	void BuildWorld();
+	void ScatterProps();
 	void ApplyRenderDistance();
 	void BuildProceduralTerrainChunks(USceneComponent* Root);
 	void BuildWaterSurfaces(USceneComponent* Root);

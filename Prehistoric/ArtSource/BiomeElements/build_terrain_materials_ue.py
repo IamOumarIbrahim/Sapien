@@ -1,7 +1,8 @@
 """Builds M_Terrain_BiomeBlend and M_Terrain_Water, and fixes prop materials for instancing.
 
 Surface weights come from SapienTerrainGen (C++):
-  VertexColor R=rock G=snow B=ash A=wet, UV1 = (sand, forest floor), UV2.x = glacier ice.
+  VertexColor R=rock G=snow B=ash A=wet, UV1 = (sand, forest floor), UV2.x = glacier ice, UV2.y = red desert.
+Weather comes from MPC_Weather (ArtSource/WorldFX).
 Run: ArtSource/BiomeElements/rebuild_terrain_materials.sh
 """
 import unreal
@@ -71,7 +72,10 @@ float nB = Texture2DSampleGrad(NoiseTex, View.MaterialTextureBilinearWrapedSampl
 float brk = saturate((nA*0.6 + nB*0.4 - 0.22) * 2.4) - 0.5;
 #define SHARP(w) saturate((saturate(w) + brk*3.0*saturate(w)*(1.0-saturate(w)) - 0.5)*1.7 + 0.5)
 float wRock = SHARP(VC.r), wSnow = SHARP(VC.g), wAsh = SHARP(VC.b), wWet = saturate(VA);
-float wSand = SHARP(UV1.x), wFloor = SHARP(UV1.y), wIce = saturate(UV2.x);
+float wSand = SHARP(UV1.x), wFloor = SHARP(UV1.y), wIce = saturate(UV2.x), wDes = saturate(UV2.y);
+// falling snow settles on flat ground first, in patches
+float cover = saturate((Cover*1.35 - 0.35*nB) * smoothstep(0.55, 0.9, N.z) * 1.4);
+float wet = max(wWet, Wetness*0.8);
 """
 
 
@@ -88,6 +92,12 @@ def build_terrain():
     noise = g.texobj("T_Highland_Rock_Rough", linear=True)
     common = [("P", wpos, ""), ("N", vnorm, ""), ("VC", vc, ""), ("VA", vc, "A"),
               ("UV1", uv1, ""), ("UV2", uv2, ""), ("NoiseTex", noise, "")]
+
+    mpc = eal.load_asset("/Game/Environment/Weather/MPC_Weather")
+    for pin, pname in (("Cover", "SnowCover"), ("Wetness", "Wetness"), ("Drought", "Drought")):
+        param = g.node(unreal.MaterialExpressionCollectionParameter, collection=mpc)
+        param.set_editor_property("parameter_name", pname)
+        common.append((pin, param, ""))
 
     def textures(suffix, **kw):
         return [(f"{s}{suffix}", g.texobj(f"T_{l}_{suffix}", **kw), "") for l, s in zip(LAYERS, SHORT)]
@@ -116,15 +126,20 @@ SamplerState S = View.MaterialTextureBilinearWrapedSampler;
 // meadow drifts between greener and drier over tens of metres instead of one mustard tone
 float dry = smoothstep(0.48, 0.76, Texture2DSample(NoiseTex, S, wp/61.0).r);
 float3 c = MUTE(ALB(GrassDiff), 0.80) * lerp(float3(0.58, 0.90, 0.60), float3(0.80, 0.88, 0.74), dry);
+c = lerp(c, dot(c, float3(0.3,0.59,0.11)) * float3(1.55, 1.2, 0.65), Drought*0.8);
 // leaf litter: earthy brown, mottled with grass showing through
 if (wFloor > 0.01) c = lerp(c, MUTE(ALB(FloorDiff), 0.42) * float3(0.56, 0.58, 0.52), wFloor * lerp(0.35, 0.85, nB));
 if (wSand > 0.01) c = lerp(c, MUTE(ALB(SandDiff), 0.85) * float3(1.02, 0.98, 0.90), wSand);
+c = lerp(c, c * lerp(float3(1.18, 0.80, 0.55), float3(1.05, 0.70, 0.50), nA), wDes * max(wSand, 0.6));
 if (wAsh > 0.01) c = lerp(c, ALB(AshDiff) * float3(0.55, 0.52, 0.52), wAsh);
 if (wRock > 0.01) {
   float3 r = ALB(RockDiff);
   // faint sedimentary banding, tilted and warped by noise
   float band = sin(P.z*0.01*2.1 + P.x*0.0009 + nA*9.0) * 0.5 + 0.5;
   r *= lerp(0.84, 1.10, band) * lerp(1.0, 0.55, wAsh);
+  // desert sandstone: warm, strongly layered strata
+  float strata = sin(P.z*0.01*1.3 + nA*5.0)*0.5 + 0.5 + 0.35*sin(P.z*0.01*4.1 + nB*3.0);
+  r = lerp(r, r * lerp(float3(1.55, 0.78, 0.48), float3(1.25, 0.98, 0.72), saturate(strata)), wDes);
   c = lerp(c, r, wRock);
 }
 if (wSnow > 0.01) c = lerp(c, saturate(ALB(SnowDiff) * 1.12), wSnow);
@@ -138,7 +153,8 @@ float far = dot(Texture2DSample(GrassDiff, S, float2(wp.x*0.8 - wp.y*0.6, wp.x*0
 c *= lerp(0.86, 1.14, saturate(far*4.0));
 float macro = Texture2DSample(NoiseTex, S, wp/137.0).g;
 c *= lerp(0.80, 1.18, saturate((macro - 0.25)*2.0));
-c *= lerp(1.0, 0.45, wWet * (1.0 - wSnow));
+if (cover > 0.001) c = lerp(c, saturate(ALB(SnowDiff) * 1.12), cover);
+c *= lerp(1.0, 0.45, wet * (1.0 - max(wSnow, cover)));
 return c;
 """
     normal = WEIGHTS + helpers + """
@@ -172,7 +188,10 @@ r = lerp(r, RGH(RockRough), wRock);
 r = max(r, 0.7);
 r = lerp(r, 0.55, wSnow);
 r = lerp(r, 0.22, wIce);
-return lerp(r, 0.28, wWet * (1.0 - wSnow));
+r = lerp(r, 0.55, cover);
+// puddle sheen collects in flat ground while it rains
+float puddle = Wetness * smoothstep(0.985, 0.999, N.z) * smoothstep(0.55, 0.75, nA);
+return lerp(lerp(r, 0.28, wet * (1.0 - max(wSnow, cover))), 0.04, puddle * (1.0 - cover));
 """
     nc = g.custom(color, common + textures("Diff"), 3)
     nn = g.custom(normal, common + textures("Norm", normal=True), 3)

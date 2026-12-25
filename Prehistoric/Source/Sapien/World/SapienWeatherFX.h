@@ -1,0 +1,69 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "World/SapienClock.h"
+#include "SapienWeatherFX.generated.h"
+
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UMaterialParameterCollection;
+class UVolumetricCloudComponent;
+class UPostProcessComponent;
+class UDirectionalLightComponent;
+class UPointLightComponent;
+class UStaticMeshComponent;
+class ASapienCampfireActor;
+
+/**
+ * Everything the sky does to the land: picks the weather (and rare disasters) by season, hour and region,
+ * and shows it: rain, snow, dust and ash, haze and fog, clouds, lightning, wet and snowy ground, heat shimmer,
+ * flood and drought water levels, earthquake shake, the erupting volcano, and campfire embers and flicker.
+ */
+UCLASS()
+class SAPIEN_API ASapienWeatherFX : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ASapienWeatherFX();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	/** A lightning flash. The audio subsystem calls this and plays the thunder after it. */
+	static void Flash(const UWorld* World, float Strength);
+
+private:
+	UPROPERTY() TObjectPtr<UMaterialInterface> FallMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> EmberMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> HazeMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> CloudMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> SmokeMaterial;
+	UPROPERTY() TObjectPtr<UMaterialParameterCollection> Params;
+
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Rain;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Snow;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Dust;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ash;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Lava;
+	UPROPERTY() TObjectPtr<UVolumetricCloudComponent> Clouds;
+	UPROPERTY() TObjectPtr<UPostProcessComponent> Haze;
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> HazeMID;
+	UPROPERTY() TObjectPtr<UDirectionalLightComponent> Lightning;
+	UPROPERTY() TObjectPtr<UPointLightComponent> Crater;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Plume;
+
+	TMap<TWeakObjectPtr<ASapienCampfireActor>, TWeakObjectPtr<UPointLightComponent>> Fires;
+
+	EWeatherType LastWeather = EWeatherType::Clear;
+	bool bAuto = true;
+	float NextChange = 150.f, EventLeft = 0.f, FireScan = 0.f, FlashLeft = 0.f, FlashStrength = 0.f;
+	float RainNow = 0.f, SnowNow = 0.f, DustNow = 0.f, AshNow = 0.f, CloudNow = 0.f, FogNow = 0.008f;
+	float Wetness = 0.f, SnowCover = 0.f, WaterOffset = 0.f;
+	FVector LastShake = FVector::ZeroVector;
+
+	UProceduralMeshComponent* MakeParticles(FName Name, UMaterialInterface* Material, int32 Count, float Box, float Height);
+	void Direct(float DeltaSeconds, struct FSapienClock& Clock, const FVector& Eye);
+	void UpdateFires();
+};

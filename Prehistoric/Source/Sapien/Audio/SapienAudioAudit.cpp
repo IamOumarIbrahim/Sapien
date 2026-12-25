@@ -39,6 +39,9 @@ namespace
 		{ TEXT("10_exhausted"),     40,   40, 13.f,  EWeatherType::Clear, ESapienEvent::None, true, 2 },
 		{ TEXT("11_eruption"),    -340,   80, 13.f,  EWeatherType::Clear, ESapienEvent::VolcanoEruption, false, 0 },
 		{ TEXT("12_earthquake"),     0,    0, 13.f,  EWeatherType::Clear, ESapienEvent::Earthquake, false, 0 },
+		{ TEXT("13_sandstorm"),  -950, 970, 13.f,  EWeatherType::Clear, ESapienEvent::Sandstorm, false, 0 },
+		{ TEXT("14_blizzard"),  -1100,  60, 13.f,  EWeatherType::Snow,  ESapienEvent::Snowstorm, false, 0 },
+		{ TEXT("15_flood"),        20, -20, 13.f,  EWeatherType::Rain,  ESapienEvent::Flood, false, 0 },
 	};
 	constexpr float SceneSeconds = 14.f;
 

@@ -4,6 +4,7 @@
 #include "Entities/SapienEntityActor.h"
 #include "Entities/SapienCampfireActor.h"
 #include "World/SapienClockSubsystem.h"
+#include "World/SapienWeatherFX.h"
 #include "World/SapienTerrainGen.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
@@ -348,7 +349,7 @@ void USapienAudioSubsystem::TickWater(float DeltaTime, const ASapienCharacter& P
 			{
 				if (N->Water > T::NoWater) Slope = FMath::Max(Slope, FMath::Abs(N->Water - Cell.Water));
 			}
-			const int32 Kind = P.X > 38000.f && Cell.Water < 0.15f ? Surf : Slope > 0.004f ? River : Lake;
+			const int32 Kind = Cell.Water < 0.15f ? Surf : Slope > 0.004f ? River : Lake;
 			const float D = FVector::DistSquared(P, Here);
 			Wet += D < FMath::Square(2000.f);
 			if (D < Best[Kind]) { Best[Kind] = D; At[Kind] = P; }
@@ -375,8 +376,9 @@ void USapienAudioSubsystem::TickAmbience(float DeltaTime, const ASapienCharacter
 {
 	const FVector Here = Player.GetActorLocation();
 	const float Metres = Here.X * 0.01f;
-	const float Highland = 1.f - FMath::SmoothStep(-260.f, -140.f, Metres);
-	const float Coast = FMath::SmoothStep(150.f, 360.f, Metres);
+	const T::Climate Climate = T::ClimateAt(Metres, Here.Y * 0.01f);
+	const float Highland = FMath::Max((1.f - FMath::SmoothStep(-260.f, -140.f, Metres)) * (1.f - Climate.Desert), Climate.Snow);
+	const float Coast = (1.f - FMath::SmoothStep(40.f, 230.f, T::LandDistance(Metres, Here.Y * 0.01f))) * (1.f - 0.5f * Highland);
 	const float Temperate = FMath::Clamp(1.f - Highland - Coast, 0.f, 1.f);
 	const float Altitude = FMath::Clamp((Here.Z - 1500.f) / 4000.f, 0.f, 1.f);
 
@@ -406,19 +408,19 @@ void USapienAudioSubsystem::TickAmbience(float DeltaTime, const ASapienCharacter
 	Loop(TEXT("ForestDay"), TEXT("bed_forest_day"), Day * Birds * FMath::Clamp(ForestAround * 1.4f, 0.f, 1.f) * 0.7f);
 	Loop(TEXT("Meadow"), TEXT("bed_meadow"), Day * Birds * (1.f - ForestAround) * (Temperate + 0.3f * Highland) * 0.45f * (bWinter ? 0.f : 1.f));
 	Loop(TEXT("Night"), TEXT("bed_night"), Dark * Life * (1.f - 0.8f * Highland) * (bWinter ? 0.1f : 0.65f));
-	Loop(TEXT("Cicadas"), TEXT("bed_cicadas"), Day * Birds * (Event == ESapienEvent::Drought ? 0.8f : Coast * 0.3f));
+	Loop(TEXT("Cicadas"), TEXT("bed_cicadas"), Day * Birds * (Event == ESapienEvent::Drought ? 0.8f : FMath::Max(Coast * 0.3f, Climate.Desert * 0.55f)));
 
 	const float Storm = bSnow && Event == ESapienEvent::Snowstorm ? 1.f : bSnow ? 0.6f : bRain ? 0.35f : Clock.Weather == EWeatherType::Cloudy ? 0.2f : 0.f;
 	const float Gust = 0.85f + 0.15f * FMath::Sin(GetWorld()->GetTimeSeconds() * 0.31f) * FMath::Sin(GetWorld()->GetTimeSeconds() * 0.13f);
 	Loop(TEXT("WindSoft"), TEXT("bed_wind_soft"), (0.25f + 0.2f * Temperate + 0.2f * Coast + Storm * 0.3f) * Gust);
-	Loop(TEXT("WindHigh"), TEXT("bed_wind_high"), FMath::Clamp(Highland * 0.35f + Altitude * 0.6f + Storm * Highland + (bSnow ? Storm * 0.7f : 0.f), 0.f, 1.f) * Gust);
+	Loop(TEXT("WindHigh"), TEXT("bed_wind_high"), FMath::Clamp(Highland * 0.35f + Altitude * 0.6f + Storm * Highland + 0.35f * Climate.Desert + (bSnow ? Storm * 0.7f : 0.f), 0.f, 1.f) * Gust);
 	Loop(TEXT("WindTrees"), TEXT("bed_wind_trees"), ForestAround * (0.3f + Storm * 0.6f) * Gust);
 	Loop(TEXT("Coast"), TEXT("bed_coast"), Coast * (Clock.GetTideLevel() > 10.f ? 0.6f : 0.45f));
-	Loop(TEXT("Rain"), TEXT("bed_rain"), bRain ? 0.8f : 0.f);
+	Loop(TEXT("Rain"), TEXT("bed_rain"), bRain ? 0.8f * (1.f - 0.8f * Climate.Snow) : 0.f);
 	Loop(TEXT("RainHeavy"), TEXT("bed_rain_heavy"), bRain && !Clock.IsDay() ? 0.45f : Event == ESapienEvent::Flood ? 0.6f : 0.f);
 	Loop(TEXT("Quake"), TEXT("quake"), Event == ESapienEvent::Earthquake ? 1.f : 0.f);
 	Loop(TEXT("Flood"), TEXT("flood"), Event == ESapienEvent::Flood ? 0.8f * (0.3f + 0.7f * WetAround) : 0.f);
-	Loop(TEXT("Sandstorm"), TEXT("sandstorm"), Event == ESapienEvent::Sandstorm ? 0.5f + 0.5f * Coast : 0.f);
+	Loop(TEXT("Sandstorm"), TEXT("sandstorm"), Event == ESapienEvent::Sandstorm ? 0.6f + 0.4f * Climate.Desert : 0.f);
 	const FVector Volcano(-46800.f, 11200.f, 5000.f);
 	const float NearVolcano = FMath::Clamp(1.f - FVector::Dist(Here, Volcano) / 100000.f, 0.25f, 1.f);
 	Loop(TEXT("Eruption"), TEXT("eruption"), Event == ESapienEvent::VolcanoEruption ? NearVolcano : 0.f);
@@ -433,7 +435,8 @@ void USapienAudioSubsystem::TickAmbience(float DeltaTime, const ASapienCharacter
 	if (bRain && Due(TEXT("Thunder"), DeltaTime, 18.f, 60.f))
 	{
 		const float Far = FMath::FRand();
-		Delayed.Emplace(Far * 4.f, [this, Far] { Play2D(TEXT("thunder"), 1.f - 0.6f * Far, FMath::FRandRange(0.85f, 1.05f)); });
+		ASapienWeatherFX::Flash(GetWorld(), 1.f - 0.6f * Far);
+		Delayed.Emplace(0.3f + Far * 4.f, [this, Far] { Play2D(TEXT("thunder"), 1.f - 0.6f * Far, FMath::FRandRange(0.85f, 1.05f)); });
 	}
 
 	// Single calls from somewhere out there. Each has a place, a direction and a distance.

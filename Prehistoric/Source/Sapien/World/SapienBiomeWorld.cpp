@@ -7,7 +7,7 @@
 #include "World/SapienProps.h"
 #include "Entities/SapienCraftingTableActor.h"
 #include "Entities/SapienEntityActor.h"
-#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
@@ -47,9 +47,22 @@ ASapienBiomeWorld::ASapienBiomeWorld()
 	TerrainBiomeMaterial = TerrainMatFinder.Object;
 	WaterMaterial = WaterMatFinder.Object;
 
-	BuildProceduralTerrainChunks(Root);
-	BuildWaterSurfaces(Root);
 	BuildBiomeDressingAndTraces(Root);
+}
+
+void ASapienBiomeWorld::BuildWorld()
+{
+	BuildProceduralTerrainChunks(RootComponent);
+	BuildWaterSurfaces(RootComponent);
+	ScatterProps();
+}
+
+void ASapienBiomeWorld::SetWaterOffset(float Cm)
+{
+	if (WaterMesh)
+	{
+		WaterMesh->SetRelativeLocation(FVector(0.f, 0.f, Cm));
+	}
 }
 
 float ASapienBiomeWorld::GetTerrainHeightAt(float WorldX, float WorldY) const
@@ -66,18 +79,18 @@ float ASapienBiomeWorld::GetTerrainHeightAt(float WorldX, float WorldY) const
 
 // One mesh section for the cell range [I0, I1] x [J0, J1] of a terrain grid.
 static void AddTerrainSection(UProceduralMeshComponent* Mesh, const T::Grid& G, int32 I0, int32 I1, int32 J0, int32 J1,
-	bool bSkipInner, bool bCollision)
+	bool bSkipInner, bool bCollision, int32 Stride = 1)
 {
 	TArray<FVector> Verts, Normals;
 	TArray<int32> Tris;
 	TArray<FVector2D> UV0, UV1, UV2, UV3;
 	TArray<FLinearColor> Colors;
 	TArray<FProcMeshTangent> Tangents;
-	const int32 W = I1 - I0 + 1;
+	const int32 W = (I1 - I0) / Stride + 1;
 
-	for (int32 j = J0; j <= J1; ++j)
+	for (int32 j = J0; j <= J1; j += Stride)
 	{
-		for (int32 i = I0; i <= I1; ++i)
+		for (int32 i = I0; i <= I1; i += Stride)
 		{
 			const T::Vertex& V = G.At(i, j);
 			const float X = G.MinX + i * G.Cell, Y = G.MinY + j * G.Cell;
@@ -91,7 +104,7 @@ static void AddTerrainSection(UProceduralMeshComponent* Mesh, const T::Grid& G, 
 			Colors.Add(FLinearColor(V.Rock, V.Snow, V.Ash, V.Wet));
 			UV0.Add(FVector2D(X, Y) / 8.f);
 			UV1.Add(FVector2D(V.Sand, V.Forest));
-			UV2.Add(FVector2D(V.Ice, 0.f));
+			UV2.Add(FVector2D(V.Ice, V.Desert));
 		}
 	}
 
@@ -100,15 +113,15 @@ static void AddTerrainSection(UProceduralMeshComponent* Mesh, const T::Grid& G, 
 	const int32 InnerJ0 = FMath::RoundToInt((T::Y0 - G.MinY) / G.Cell);
 	const int32 InnerJ1 = InnerJ0 + FMath::RoundToInt((T::NY - 1) * T::Step / G.Cell);
 
-	for (int32 j = J0; j < J1; ++j)
+	for (int32 j = J0; j < J1; j += Stride)
 	{
-		for (int32 i = I0; i < I1; ++i)
+		for (int32 i = I0; i < I1; i += Stride)
 		{
 			if (bSkipInner && i >= InnerI0 && i < InnerI1 && j >= InnerJ0 && j < InnerJ1)
 			{
 				continue;
 			}
-			const int32 v00 = (j - J0) * W + (i - I0), v10 = v00 + 1, v01 = v00 + W, v11 = v01 + 1;
+			const int32 v00 = (j - J0) / Stride * W + (i - I0) / Stride, v10 = v00 + 1, v01 = v00 + W, v11 = v01 + 1;
 			Tris.Append({ v00, v01, v11, v00, v11, v10 });
 		}
 	}
@@ -120,32 +133,44 @@ void ASapienBiomeWorld::BuildProceduralTerrainChunks(USceneComponent* Root)
 {
 	const T::World& Terrain = T::Get();
 	// Small chunks let the renderer skip what is off screen, both for the camera and for shadow pages.
-	constexpr int32 ChunksX = 12, ChunksY = 12;
-	constexpr int32 CellsX = (T::NX - 1) / ChunksX, CellsY = (T::NY - 1) / ChunksY;
+	constexpr int32 Chunks = 20;
+	constexpr int32 Cells = (T::NX - 1) / Chunks;
+	static_assert((T::NX - 1) % Chunks == 0 && Cells % 5 == 0, "chunk layout");
 
-	for (int32 c = 0; c <= ChunksX * ChunksY; ++c)
+	for (int32 c = 0; c <= Chunks * Chunks; ++c)
 	{
-		const bool bFarField = c == ChunksX * ChunksY;
-		UProceduralMeshComponent* Chunk = CreateDefaultSubobject<UProceduralMeshComponent>(
-			*FString::Printf(TEXT("TerrainChunk_%d"), c));
+		const bool bFarField = c == Chunks * Chunks;
+		UProceduralMeshComponent* Chunk = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("TerrainChunk_%d"), c));
 		Chunk->SetupAttachment(Root);
 		Chunk->bUseAsyncCooking = false; // the player must never fall through while collision cooks
 		if (bFarField)
 		{
 			AddTerrainSection(Chunk, Terrain.Outer, 0, T::OX - 1, 0, T::OY - 1, true, false);
 			Chunk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Chunk->SetCastShadow(false);
 		}
 		else
 		{
-			const int32 Cx = c % ChunksX, Cy = c / ChunksX;
-			AddTerrainSection(Chunk, Terrain.Inner, Cx * CellsX, (Cx + 1) * CellsX, Cy * CellsY, (Cy + 1) * CellsY, false, true);
+			const int32 I0 = c % Chunks * Cells, J0 = c / Chunks * Cells;
+			// deep sea floor needs no detail
+			float Highest = -BIG_NUMBER;
+			for (int32 j = J0; j <= J0 + Cells; j += 2)
+			{
+				for (int32 i = I0; i <= I0 + Cells; i += 2)
+				{
+					Highest = FMath::Max(Highest, Terrain.Inner.At(i, j).H);
+				}
+			}
+			AddTerrainSection(Chunk, Terrain.Inner, I0, I0 + Cells, J0, J0 + Cells, false, true, Highest < -5.f ? 5 : 1);
 			Chunk->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 			Chunk->SetCollisionResponseToAllChannels(ECR_Block);
+			Chunk->SetCastShadow(Highest > 0.f);
 		}
 		if (TerrainBiomeMaterial)
 		{
 			Chunk->SetMaterial(0, TerrainBiomeMaterial);
 		}
+		Chunk->RegisterComponent();
 	}
 }
 
@@ -153,8 +178,10 @@ void ASapienBiomeWorld::BuildProceduralTerrainChunks(USceneComponent* Root)
 // so water can never float or run uphill. Vertex colour: R = foam (steep water), G = depth.
 void ASapienBiomeWorld::BuildWaterSurfaces(USceneComponent* Root)
 {
-	UProceduralMeshComponent* Water = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("WaterSurfaces"));
+	UProceduralMeshComponent* Water = NewObject<UProceduralMeshComponent>(this, TEXT("WaterSurfaces"));
 	Water->SetupAttachment(Root);
+	Water->RegisterComponent();
+	WaterMesh = Water;
 	Water->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Water->SetCastShadow(false);
 
@@ -170,7 +197,7 @@ void ASapienBiomeWorld::BuildWaterSurfaces(USceneComponent* Root)
 			for (int32 i = 0; i < G.W - 1; ++i)
 			{
 				const float X = G.MinX + i * G.Cell, Y = G.MinY + j * G.Cell;
-				if (bSkipInner && X >= T::X0 && X < -T::X0 && Y >= T::Y0 && Y < -T::Y0)
+				if (bSkipInner && X >= T::X0 && X < T::X0 + (T::NX - 1) * T::Step && Y >= T::Y0 && Y < T::Y0 + (T::NY - 1) * T::Step)
 				{
 					continue;
 				}
@@ -214,111 +241,136 @@ void ASapienBiomeWorld::BuildWaterSurfaces(USceneComponent* Root)
 	}
 }
 
-void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
+namespace
 {
-	enum class EHabitat : uint8 { Talus, Outcrop, Conifer, Woodland, Understory, Meadow, Shore, Desert, Driftwood, Open };
+	enum class EHabitat : uint8 { Talus, Outcrop, Forest, Understory, Meadow, Shore, Desert, Driftwood, Open };
+	enum class ERegion : uint8 { Any, Temperate, Woods, Snow, Desert };
 
 	struct FScatterSpec
 	{
 		const TCHAR* Group;          // one instanced component per mesh, named Group_N
 		TArray<FString> Meshes;
 		EHabitat Habitat;
+		ERegion Region;
 		int32 Count;                 // shared between the meshes
-		float MinX, MaxX;            // metres
-		float SizeMin, SizeMax;      // largest mesh dimension in metres, 0 = authored size
+		float SizeMin, SizeMax;      // largest mesh dimension in metres, 0 = authored size (trees: a scale factor)
 		float SinkFraction;          // share of the mesh height buried
 		bool bAlignNormal;
 		bool bCollide;
-		bool bTreeVariety = false;   // non-uniform proportions, age skew, subtle lean & grove clustering
+		bool bTree = false;          // authored true scale, non-uniform proportions, lean, grove clustering, spacing
 	};
 
-	auto Set = [](const TCHAR* Asset, std::initializer_list<const TCHAR*> Names)
+	TArray<FScatterSpec> ScatterSpecs()
 	{
-		TArray<FString> Out;
-		for (const TCHAR* Name : Names) Out.Add(SapienScan(Asset, Name));
+		auto Set = [](const TCHAR* Asset, std::initializer_list<const TCHAR*> Names)
+		{
+			TArray<FString> Out;
+			for (const TCHAR* Name : Names) Out.Add(SapienScan(Asset, Name));
+			return Out;
+		};
+		auto One = [](const TCHAR* Path) { return TArray<FString>{ Path }; };
+
+		const TArray<FString> Boulder = Set(TEXT("boulder_01"), { TEXT("boulder_01_1k") });
+		TArray<FString> Rocks = Boulder;
+		Rocks.Append(Set(TEXT("namaqualand_boulder_02"), { TEXT("namaqualand_boulder_02_1k") }));
+		const TArray<FString> Mossy = Set(TEXT("rock_moss_set_02"), { TEXT("rock_moss_set_02_rock07"), TEXT("rock_moss_set_02_rock09"), TEXT("rock_moss_set_02_rock11"), TEXT("rock_moss_set_02_rock13") });
+		const TArray<FString> Fir = One(TEXT("/Game/Environment/PropsRealistic/GameReady/SM_Realistic_FirTree.SM_Realistic_FirTree"));
+		const TArray<FString> Tree = One(TEXT("/Game/Environment/PropsRealistic/GameReady/SM_Realistic_IslandTree.SM_Realistic_IslandTree"));
+		const TArray<FString> Log = Set(TEXT("dead_tree_trunk"), { TEXT("dead_tree_trunk_1k") });
+		TArray<FString> Deadwood = Log;
+		Deadwood.Append(Set(TEXT("dead_tree_trunk_02"), { TEXT("dead_tree_trunk_02_1k") }));
+		TArray<FString> Stumps = Set(TEXT("tree_stump_01"), { TEXT("tree_stump_01_1k") });
+		Stumps.Append(Set(TEXT("tree_stump_02"), { TEXT("tree_stump_02_1k") }));
+		const TArray<FString> Roots = Set(TEXT("root_cluster_01"), { TEXT("root_cluster_01_1k") });
+		const TArray<FString> Ferns = Set(TEXT("fern_02"), { TEXT("fern_02_a"), TEXT("fern_02_b"), TEXT("fern_02_c"), TEXT("fern_02_d") });
+		const TArray<FString> Bushes = Set(TEXT("shrub_02"), { TEXT("shrub_02_a"), TEXT("shrub_02_b"), TEXT("shrub_02_c"), TEXT("shrub_02_d") });
+		const TArray<FString> ForestBushes = Set(TEXT("shrub_03"), { TEXT("shrub_03_a"), TEXT("shrub_03_b"), TEXT("shrub_03_c"), TEXT("shrub_03_d") });
+		const TArray<FString> Rooibos = Set(TEXT("wild_rooibos_bush"), { TEXT("wild_rooibos_bush_a"), TEXT("wild_rooibos_bush_b"), TEXT("wild_rooibos_bush_d") });
+		const TArray<FString> Branches = Set(TEXT("dry_branches_medium_01"), { TEXT("dry_branches_medium_01_a"), TEXT("dry_branches_medium_01_b"), TEXT("dry_branches_medium_01_c") });
+		const TArray<FString> Stones = Set(TEXT("rock_07"), { TEXT("rock_07_1k") });
+
+		auto Grown = [](const TCHAR* Name)
+		{
+			return TArray<FString>{ FString::Printf(TEXT("/Game/Environment/Trees/SM_Tree_%s.SM_Tree_%s"), Name, Name) };
+		};
+		using H = EHabitat;
+		using R = ERegion;
+		TArray<FScatterSpec> Out = {
+			{ TEXT("Outcrop"),  Boulder,      H::Outcrop,    R::Any,       1900, 2.5f, 7.0f, 0.55f, true,  true },
+			{ TEXT("Talus"),    Rocks,        H::Talus,      R::Any,       4200, 0.6f, 2.4f, 0.30f, true,  true },
+			{ TEXT("Mossy"),    Mossy,        H::Meadow,     R::Temperate,  700, 0.8f, 3.2f, 0.28f, true,  true },
+			{ TEXT("MossyW"),   Mossy,        H::Forest,     R::Woods,      900, 0.8f, 3.6f, 0.28f, true,  true },
+			// old-growth rainforest (north-east)
+			{ TEXT("FirA"),     Grown(TEXT("DouglasFirA")), H::Forest, R::Woods,    3800, 0.75f, 1.18f, 0.012f, false, true, true },
+			{ TEXT("FirB"),     Grown(TEXT("DouglasFirB")), H::Forest, R::Woods,    4200, 0.65f, 1.20f, 0.012f, false, true, true },
+			{ TEXT("Cedar"),    Grown(TEXT("RedCedar")),    H::Forest, R::Woods,    3600, 0.55f, 1.20f, 0.015f, false, true, true },
+			{ TEXT("SpruceW"),  Grown(TEXT("Spruce")),      H::Forest, R::Woods,    2600, 0.60f, 1.30f, 0.022f, false, true, true },
+			{ TEXT("YoungW"),   Grown(TEXT("YoungFir")),    H::Forest, R::Woods,    6000, 0.30f, 1.40f, 0.040f, false, false, true },
+			{ TEXT("SnagW"),    Grown(TEXT("Snag")),        H::Forest, R::Woods,     450, 0.6f, 1.4f, 0.020f, false, true, true },
+			// temperate woods (the first quarter)
+			{ TEXT("FirT"),     Grown(TEXT("DouglasFirB")), H::Forest, R::Temperate,  1700, 0.55f, 0.95f, 0.012f, false, true, true },
+			{ TEXT("PineT"),    Grown(TEXT("Pine")),        H::Forest, R::Temperate, 2800, 0.55f, 1.20f, 0.020f, false, true, true },
+			{ TEXT("SpruceT"),  Grown(TEXT("Spruce")),      H::Forest, R::Temperate, 2500, 0.45f, 1.05f, 0.022f, false, true, true },
+			{ TEXT("Alder"),    Grown(TEXT("Alder")),       H::Forest, R::Temperate, 3000, 0.55f, 1.15f, 0.025f, false, true, true },
+			{ TEXT("Maple"),    Grown(TEXT("Maple")),       H::Forest, R::Temperate,  1500, 0.60f, 1.15f, 0.030f, false, true, true },
+			{ TEXT("YoungT"),   Grown(TEXT("YoungFir")),    H::Forest, R::Temperate, 4500, 0.30f, 1.00f, 0.040f, false, false, true },
+			{ TEXT("LoneAlder"),Grown(TEXT("Alder")),       H::Meadow, R::Temperate,  600, 0.50f, 1.05f, 0.025f, false, true, true },
+			{ TEXT("LonePine"), Grown(TEXT("Pine")),        H::Meadow, R::Temperate,  550, 0.60f, 1.15f, 0.020f, false, true, true },
+			{ TEXT("Coastal"),  Tree,                       H::Meadow, R::Temperate,  260, 4.0f, 9.0f, 0.04f, false, true },
+			// snow country (south-west)
+			{ TEXT("SpruceS"),  Grown(TEXT("Spruce")),      H::Forest, R::Snow,      5200, 0.45f, 1.15f, 0.025f, false, true, true },
+			{ TEXT("PineS"),    Grown(TEXT("Pine")),        H::Forest, R::Snow,      1400, 0.55f, 1.05f, 0.022f, false, true, true },
+			{ TEXT("YoungS"),   Grown(TEXT("YoungFir")),    H::Forest, R::Snow,      2200, 0.35f, 1.10f, 0.045f, false, false, true },
+			{ TEXT("SnagS"),    Grown(TEXT("Snag")),        H::Meadow, R::Snow,       180, 0.4f, 0.9f, 0.022f, false, true, true },
+			// desert (north-west)
+			{ TEXT("SnagD"),    Grown(TEXT("Snag")),        H::Desert, R::Desert,      90, 0.25f, 0.55f, 0.025f, false, true, true },
+			{ TEXT("QuiverD"),  Set(TEXT("quiver_tree_01"), { TEXT("quiver_tree_01_1k") }), H::Desert, R::Desert, 420, 2.0f, 5.0f, 0.04f, false, true },
+			{ TEXT("ScrubD"),   Rooibos,      H::Desert,     R::Desert,    4200, 0.6f, 1.6f, 0.06f, false, false },
+			{ TEXT("BoulderD"), Boulder,      H::Desert,     R::Desert,     600, 0.8f, 5.0f, 0.40f, true,  true },
+			{ TEXT("BranchD"),  Branches,     H::Desert,     R::Desert,    1400, 0.7f, 1.6f, 0.12f, true,  false },
+
+			{ TEXT("Log"),      Deadwood,     H::Forest,     R::Any,       2000, 2.2f, 7.0f, 0.18f, true,  true },
+			{ TEXT("Stump"),    Stumps,       H::Forest,     R::Any,       1600, 0.9f, 2.4f, 0.20f, true,  true },
+			{ TEXT("Roots"),    Roots,        H::Forest,     R::Any,       1200, 1.0f, 2.4f, 0.18f, true,  false },
+			{ TEXT("Branch"),   Branches,     H::Understory, R::Any,       5000, 0.7f, 1.6f, 0.12f, true,  false },
+			{ TEXT("Fern"),     Ferns,        H::Understory, R::Woods,    16000, 0.8f, 2.0f, 0.06f, true,  false },
+			{ TEXT("FernT"),    Ferns,        H::Understory, R::Temperate, 8000, 0.6f, 1.4f, 0.06f, true,  false },
+			{ TEXT("UnderBush"),ForestBushes, H::Understory, R::Any,       5000, 0.9f, 2.4f, 0.08f, false, false },
+			{ TEXT("Shrub"),    Set(TEXT("shrub_04"), { TEXT("shrub_04_1k") }), H::Meadow, R::Temperate, 3200, 0.8f, 2.0f, 0.08f, false, false },
+			{ TEXT("Bush"),     Bushes,       H::Meadow,     R::Temperate, 2400, 1.0f, 2.4f, 0.06f, false, false },
+			{ TEXT("Scrub"),    Rooibos,      H::Desert,     R::Temperate,  700, 0.6f, 1.4f, 0.06f, false, false },
+			{ TEXT("Pebbles"),  Stones,       H::Meadow,     R::Any,       3600, 0.25f,0.8f, 0.20f, true,  false },
+			{ TEXT("Shore"),    Set(TEXT("coast_rocks_01"), { TEXT("coast_rocks_01_1k") }), H::Shore, R::Any, 1100, 1.5f, 6.0f, 0.35f, true, true },
+			{ TEXT("Driftwood"),Deadwood,     H::Driftwood,  R::Any,        450, 1.2f, 3.0f, 0.15f, true,  true },
+			{ TEXT("Ribcage"),  One(TEXT("/Game/Environment/Traces/SM_Trace_MammothRibcage.SM_Trace_MammothRibcage")), H::Open, R::Any,  60, 0, 0, 0.06f, true, true },
+			{ TEXT("Fossil"),   One(TEXT("/Game/Environment/Traces/SM_Trace_FossilSlab.SM_Trace_FossilSlab")),         H::Open, R::Any, 120, 0, 0, 0.22f, true, true },
+			{ TEXT("Nest"),     One(TEXT("/Game/Environment/Traces/SM_Trace_GroundNest.SM_Trace_GroundNest")),         H::Open, R::Any, 110, 0, 0, 0.14f, true, true },
+		};
 		return Out;
-	};
-	auto One = [](const TCHAR* Path) { return TArray<FString>{ Path }; };
+	}
 
-	const TArray<FString> Boulder = Set(TEXT("boulder_01"), { TEXT("boulder_01_1k") });
-	TArray<FString> Rocks = Boulder;
-	Rocks.Append(Set(TEXT("namaqualand_boulder_02"), { TEXT("namaqualand_boulder_02_1k") }));
-	const TArray<FString> Mossy = Set(TEXT("rock_moss_set_02"), { TEXT("rock_moss_set_02_rock07"), TEXT("rock_moss_set_02_rock09"), TEXT("rock_moss_set_02_rock11"), TEXT("rock_moss_set_02_rock13") });
-	const TArray<FString> Fir = One(TEXT("/Game/Environment/PropsRealistic/GameReady/SM_Realistic_FirTree.SM_Realistic_FirTree"));
-	const TArray<FString> Tree = One(TEXT("/Game/Environment/PropsRealistic/GameReady/SM_Realistic_IslandTree.SM_Realistic_IslandTree"));
-	const TArray<FString> Log = Set(TEXT("dead_tree_trunk"), { TEXT("dead_tree_trunk_1k") });
-	TArray<FString> Deadwood = Log;
-	Deadwood.Append(Set(TEXT("dead_tree_trunk_02"), { TEXT("dead_tree_trunk_02_1k") }));
-	TArray<FString> Stumps = Set(TEXT("tree_stump_01"), { TEXT("tree_stump_01_1k") });
-	Stumps.Append(Set(TEXT("tree_stump_02"), { TEXT("tree_stump_02_1k") }));
-	const TArray<FString> Roots = Set(TEXT("root_cluster_01"), { TEXT("root_cluster_01_1k") });
-	const TArray<FString> Ferns = Set(TEXT("fern_02"), { TEXT("fern_02_a"), TEXT("fern_02_b"), TEXT("fern_02_c"), TEXT("fern_02_d") });
-	const TArray<FString> Bushes = Set(TEXT("shrub_02"), { TEXT("shrub_02_a"), TEXT("shrub_02_b"), TEXT("shrub_02_c"), TEXT("shrub_02_d") });
-	const TArray<FString> ForestBushes = Set(TEXT("shrub_03"), { TEXT("shrub_03_a"), TEXT("shrub_03_b"), TEXT("shrub_03_c"), TEXT("shrub_03_d") });
-	const TArray<FString> Rooibos = Set(TEXT("wild_rooibos_bush"), { TEXT("wild_rooibos_bush_a"), TEXT("wild_rooibos_bush_b"), TEXT("wild_rooibos_bush_d") });
-	const TArray<FString> Branches = Set(TEXT("dry_branches_medium_01"), { TEXT("dry_branches_medium_01_a"), TEXT("dry_branches_medium_01_b"), TEXT("dry_branches_medium_01_c") });
-	const TArray<FString> Stones = Set(TEXT("rock_07"), { TEXT("rock_07_1k") });
-
-	const FScatterSpec Specs[] = {
-		{ TEXT("Outcrop"),  Boulder,      EHabitat::Outcrop,     700, -590, 590, 2.5f, 7.0f, 0.55f, true,  true },
-		{ TEXT("Talus"),    Rocks,        EHabitat::Talus,      1500, -590, 150, 0.6f, 2.4f, 0.30f, true,  true },
-		{ TEXT("Mossy"),    Mossy,        EHabitat::Meadow,      650, -400, 330, 0.8f, 3.2f, 0.28f, true,  true },
-		{ TEXT("Conifer"),  Fir,          EHabitat::Conifer,    1850, -520, -60, 6.5f,15.5f, 0.04f, false, true,  true },
-		{ TEXT("Woodland"), Tree,         EHabitat::Woodland,   1350, -230, 280, 5.0f,12.5f, 0.04f, false, true,  true },
-		{ TEXT("Forest"),   Fir,          EHabitat::Woodland,   1550, -230, 260, 7.0f,15.0f, 0.04f, false, true,  true },
-		{ TEXT("SaplingF"), Fir,          EHabitat::Understory,  550, -420, 260, 2.0f, 4.8f, 0.04f, false, false, true },
-		{ TEXT("SaplingB"), Tree,         EHabitat::Understory,  380, -230, 280, 2.2f, 4.5f, 0.04f, false, false, true },
-		{ TEXT("Lone"),     Tree,         EHabitat::Meadow,      420, -330, 330, 4.5f,10.5f, 0.04f, false, true,  true },
-		{ TEXT("LoneFir"),  Fir,          EHabitat::Meadow,      260, -330, 260, 6.0f,13.5f, 0.04f, false, true,  true },
-		{ TEXT("Log"),      Deadwood,     EHabitat::Woodland,    540, -230, 250, 2.2f, 5.0f, 0.18f, true,  true },
-		{ TEXT("Stump"),    Stumps,       EHabitat::Woodland,    480, -230, 250, 0.9f, 2.0f, 0.20f, true,  true },
-		{ TEXT("Roots"),    Roots,        EHabitat::Woodland,    380, -240, 250, 1.0f, 2.4f, 0.18f, true,  false },
-		{ TEXT("Branch"),   Branches,     EHabitat::Understory, 1800, -330, 300, 0.7f, 1.6f, 0.12f, true,  false },
-		{ TEXT("Fern"),     Ferns,        EHabitat::Understory, 4500, -230, 250, 0.6f, 1.4f, 0.06f, true,  false },
-		{ TEXT("UnderBush"),ForestBushes, EHabitat::Understory, 1400, -260, 260, 0.9f, 2.2f, 0.08f, false, false },
-		{ TEXT("Shrub"),    Set(TEXT("shrub_04"), { TEXT("shrub_04_1k") }), EHabitat::Meadow, 3000, -360, 330, 0.8f, 2.0f, 0.08f, false, false },
-		{ TEXT("Bush"),     Bushes,       EHabitat::Meadow,     2000, -360, 330, 1.0f, 2.4f, 0.06f, false, false },
-		{ TEXT("Scrub"),    Rooibos,      EHabitat::Desert,      700,  200, 440, 0.6f, 1.4f, 0.06f, false, false },
-		{ TEXT("Pebbles"),  Stones,       EHabitat::Meadow,     1600, -450, 420, 0.25f,0.8f, 0.20f, true,  false },
-		{ TEXT("Shore"),    Set(TEXT("coast_rocks_01"), { TEXT("coast_rocks_01_1k") }), EHabitat::Shore, 220, 360, 590, 1.5f, 5.0f, 0.35f, true, true },
-		{ TEXT("Coastal"),  Tree,         EHabitat::Meadow,      280,  200, 590, 4.0f, 9.0f, 0.04f, false, true,  true },
-		{ TEXT("Quiver"),   Set(TEXT("quiver_tree_01"), { TEXT("quiver_tree_01_1k") }), EHabitat::Desert, 220, 220, 440, 2.5f, 5.5f, 0.04f, false, true },
-		{ TEXT("Snag"),     Set(TEXT("dead_quiver_trunk"), { TEXT("dead_quiver_trunk_1k") }), EHabitat::Desert, 90, 220, 440, 1.5f, 3.5f, 0.05f, false, true },
-		{ TEXT("Driftwood"),Deadwood,     EHabitat::Driftwood,   110,  390, 500, 1.2f, 3.0f, 0.15f, true,  true },
-		{ TEXT("Ribcage"),  One(TEXT("/Game/Environment/Traces/SM_Trace_MammothRibcage.SM_Trace_MammothRibcage")), EHabitat::Open, 24, -450, 350, 0, 0, 0.06f, true, true },
-		{ TEXT("Fossil"),   One(TEXT("/Game/Environment/Traces/SM_Trace_FossilSlab.SM_Trace_FossilSlab")),         EHabitat::Open, 45, -520, 520, 0, 0, 0.22f, true, true },
-		{ TEXT("Nest"),     One(TEXT("/Game/Environment/Traces/SM_Trace_GroundNest.SM_Trace_GroundNest")),         EHabitat::Open, 45, -220, 420, 0, 0, 0.14f, true, true },
-	};
-
-	auto Accepts = [](EHabitat H, const T::Vertex& V, float Slope)
+	bool Accepts(EHabitat H, const T::Vertex& V, float Slope)
 	{
 		const bool bDry = V.Water <= T::NoWater && V.Ice < 0.2f;
 		switch (H)
 		{
-		case EHabitat::Outcrop:    return bDry && Slope > 34.f && Slope < 60.f && V.Rock > 0.6f && V.Snow < 0.15f;
+		case EHabitat::Outcrop:    return bDry && Slope > 34.f && Slope < 60.f && V.Rock > 0.6f && V.Snow < 0.5f;
 		case EHabitat::Talus:      return bDry && Slope > 18.f && Slope < 38.f && V.Rock > 0.25f && V.Snow < 0.6f;
-		case EHabitat::Conifer:    return bDry && Slope < 32.f && V.H < 40.f && V.Snow < 0.15f && V.Ash < 0.2f && V.Forest > 0.35f;
-		case EHabitat::Woodland:   return bDry && Slope < 26.f && V.Forest > 0.6f && V.Wet < 0.5f;
-		case EHabitat::Understory: return bDry && Slope < 30.f && V.Forest > 0.4f && V.Ash < 0.1f;
-		case EHabitat::Meadow:     return bDry && Slope < 28.f && V.Sand < 0.3f && V.Rock < 0.3f && V.Snow < 0.1f && V.Ash < 0.2f;
-		case EHabitat::Shore:      return V.H > -1.2f && V.H < 2.5f && Slope < 40.f;
-		case EHabitat::Desert:     return bDry && Slope < 20.f && V.Sand > 0.7f && V.H > 3.f;
+		case EHabitat::Forest:     return bDry && Slope < 33.f && V.Forest > 0.38f && V.Ash < 0.2f && V.H > 1.2f && V.H < 62.f && V.Rock < 0.6f && V.Wet < 0.6f;
+		case EHabitat::Understory: return bDry && Slope < 30.f && V.Forest > 0.4f && V.Ash < 0.1f && V.Snow < 0.35f && V.H > 0.8f;
+		case EHabitat::Meadow:     return bDry && Slope < 28.f && V.Sand < 0.3f && V.Rock < 0.3f && V.Ash < 0.2f && V.H > 1.2f;
+		case EHabitat::Shore:      return V.H > -1.2f && V.H < 2.0f && Slope < 45.f;
+		case EHabitat::Desert:     return bDry && Slope < 22.f && V.Sand > 0.55f && V.H > 3.f;
 		case EHabitat::Driftwood:  return bDry && Slope < 15.f && V.Sand > 0.6f && V.H > 0.2f && V.H < 1.8f;
 		default:                   return bDry && Slope < 18.f && V.Snow < 0.3f && V.Wet < 0.5f && V.Forest < 0.5f;
 		}
-	};
+	}
+}
 
-	auto NormalAt = [this](float X, float Y)
-	{
-		constexpr float D = 200.f;
-		return FVector(-(GetTerrainHeightAt(X + D, Y) - GetTerrainHeightAt(X - D, Y)) / (2.f * D),
-		               -(GetTerrainHeightAt(X, Y + D) - GetTerrainHeightAt(X, Y - D)) / (2.f * D), 1.f).GetSafeNormal();
-	};
-
-	FRandomStream Rng(42026);
-	TMap<FName, UInstancedStaticMeshComponent*> ByName;
-
-	for (const FScatterSpec& Sp : Specs)
+void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
+{
+	// Components exist from construction; ScatterProps fills them when the game starts.
+	for (const FScatterSpec& Sp : ScatterSpecs())
 	{
 		for (int32 m = 0; m < Sp.Meshes.Num(); ++m)
 		{
@@ -327,8 +379,8 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 			{
 				continue;
 			}
-			const FName CompName(*FString::Printf(TEXT("%s_%d"), Sp.Group, m));
-			UInstancedStaticMeshComponent* ISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(CompName);
+			UHierarchicalInstancedStaticMeshComponent* ISM =
+				CreateDefaultSubobject<UHierarchicalInstancedStaticMeshComponent>(*FString::Printf(TEXT("%s_%d"), Sp.Group, m));
 			ISM->SetupAttachment(Root);
 			ISM->SetStaticMesh(Finder.Object);
 			ISM->SetCollisionEnabled(Sp.bCollide ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
@@ -336,75 +388,152 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 			{
 				ISM->SetCollisionResponseToAllChannels(ECR_Block);
 			}
-			ByName.Add(CompName, ISM);
 			// Wind moves leaves only near the player, and cached shadows ignore it.
 			ISM->SetWorldPositionOffsetDisableDistance(4000);
 			ISM->ShadowCacheInvalidationBehavior = EShadowCacheInvalidationBehavior::Rigid;
+		}
+	}
+}
 
-			const FBox Box = Finder.Object->GetBoundingBox();
+void ASapienBiomeWorld::ScatterProps()
+{
+	TMap<FString, UInstancedStaticMeshComponent*> ByName;
+	TInlineComponentArray<UInstancedStaticMeshComponent*> All(this);
+	for (UInstancedStaticMeshComponent* ISM : All)
+	{
+		ByName.Add(ISM->GetName(), ISM);
+	}
+
+	auto NormalAt = [this](float X, float Y)
+	{
+		constexpr float D = 200.f;
+		return FVector(-(GetTerrainHeightAt(X + D, Y) - GetTerrainHeightAt(X - D, Y)) / (2.f * D),
+		               -(GetTerrainHeightAt(X, Y + D) - GetTerrainHeightAt(X, Y - D)) / (2.f * D), 1.f).GetSafeNormal();
+	};
+
+	// One climate sample every 20 m is plenty, the borders are wide.
+	constexpr int32 RN = 132;
+	TArray<T::Climate> Climates;
+	Climates.SetNum(RN * RN);
+	for (int32 j = 0; j < RN; ++j)
+	{
+		for (int32 i = 0; i < RN; ++i)
+		{
+			Climates[j * RN + i] = T::ClimateAt(T::X0 + i * 20.f, T::Y0 + j * 20.f);
+		}
+	}
+
+	// Big trunks keep their distance from each other.
+	TSet<FIntPoint> Trunks;
+	FRandomStream Rng(42026);
+	const TArray<FScatterSpec> Specs = ScatterSpecs();
+	for (const FScatterSpec& Sp : Specs)
+	{
+		// sampling box of the region
+		float MinX = -1800.f, MaxX = 590.f, MinY = -650.f, MaxY = 1800.f;
+		if (Sp.Region == ERegion::Temperate) { MinX = -600.f; MaxY = 700.f; }
+		else if (Sp.Region == ERegion::Woods) { MinX = -520.f; MinY = 520.f; }
+		else if (Sp.Region == ERegion::Snow) { MaxX = -540.f; MaxY = 720.f; }
+		else if (Sp.Region == ERegion::Desert) { MaxX = -500.f; MinY = 520.f; }
+
+		for (int32 m = 0; m < Sp.Meshes.Num(); ++m)
+		{
+			UInstancedStaticMeshComponent* ISM = ByName.FindRef(FString::Printf(TEXT("%s_%d"), Sp.Group, m));
+			if (!ISM)
+			{
+				continue;
+			}
+			const FBox Box = ISM->GetStaticMesh()->GetBoundingBox();
 			const float MaxDim = FMath::Max(Box.GetSize().GetMax(), 1.0);
 			const int32 Want = FMath::DivideAndRoundUp(Sp.Count, Sp.Meshes.Num());
-			int32 Placed = 0;
-			for (int32 Attempt = 0; Attempt < Want * 80 && Placed < Want; ++Attempt)
+			TArray<FTransform> Placed;
+			Placed.Reserve(Want);
+			for (int32 Attempt = 0; Attempt < Want * 60 && Placed.Num() < Want; ++Attempt)
 			{
-				const float X = Rng.FRandRange(Sp.MinX, Sp.MaxX) * 100.f;
-				const float Y = Rng.FRandRange(-595.f, 595.f) * 100.f;
-				const float ClearR = Sp.bTreeVariety ? 1600.f : 900.f;
+				const float X = Rng.FRandRange(MinX, MaxX) * 100.f;
+				const float Y = Rng.FRandRange(MinY, MaxY) * 100.f;
+				const float ClearR = Sp.bTree ? 1500.f : 900.f;
 				if (FMath::Abs(X) < ClearR && FMath::Abs(Y) < ClearR)
 				{
 					continue;
 				}
-				if (Sp.bTreeVariety && FVector2D(X - 1650.f, Y + 900.f).Size() < 320.f)
+				const T::Vertex& V = SampleAt(X, Y);
+				const T::Climate& C = Climates[
+					FMath::Clamp(FMath::RoundToInt((Y * 0.01f - T::Y0) / 20.f), 0, RN - 1) * RN +
+					FMath::Clamp(FMath::RoundToInt((X * 0.01f - T::X0) / 20.f), 0, RN - 1)];
+				const bool bRegion =
+					Sp.Region == ERegion::Any ? true :
+					Sp.Region == ERegion::Woods ? C.Rainforest > Rng.FRand() :
+					Sp.Region == ERegion::Snow ? C.Snow > Rng.FRand() :
+					Sp.Region == ERegion::Desert ? C.Desert > Rng.FRand() :
+					C.Snow + C.Desert + C.Rainforest < Rng.FRand();
+				if (!bRegion)
 				{
 					continue;
 				}
 				const FVector N = NormalAt(X, Y);
 				const float Slope = FMath::RadiansToDegrees(FMath::Acos(N.Z));
-				if (!Accepts(Sp.Habitat, SampleAt(X, Y), Slope))
+				if (!Accepts(Sp.Habitat, V, Slope))
 				{
 					continue;
 				}
-				if (Sp.Habitat == EHabitat::Outcrop)
+				// Cluster cliff outcrops into rocky crags instead of isolated pebbles.
+				if (Sp.Habitat == EHabitat::Outcrop && FMath::PerlinNoise2D(FVector2D(X, Y) / 2600.f) < 0.08f)
 				{
-					// Cluster cliff outcrops into rocky crags instead of isolated pebbles.
-					const float Crag = FMath::PerlinNoise2D(FVector2D(X, Y) / 2600.f);
-					if (Crag < 0.08f)
-					{
-						continue;
-					}
+					continue;
 				}
-				if (Sp.bTreeVariety)
+				if (Sp.bTree)
 				{
-					// Cluster trees into organic groves and glades instead of uniform orchard spacing.
+					// Groves and glades instead of uniform orchard spacing.
 					const float Grove = FMath::PerlinNoise2D(FVector2D(X, Y) / 4800.f) + 0.45f * FMath::PerlinNoise2D(FVector2D(X + 19000.f, Y - 13000.f) / 1900.f);
-					if (Rng.FRand() > FMath::Clamp(0.55f + 0.75f * Grove, 0.08f, 1.0f))
+					if (Rng.FRand() > FMath::Clamp(0.65f + 0.75f * Grove, 0.1f, 1.0f))
 					{
 						continue;
 					}
+					if (Sp.bCollide)
+					{
+						bool bTaken = false;
+						Trunks.Add(FIntPoint(FMath::FloorToInt(X / 420.f), FMath::FloorToInt(Y / 420.f)), &bTaken);
+						if (bTaken)
+						{
+							continue;
+						}
+					}
 				}
-				const float SizeT = Sp.bTreeVariety ? FMath::Pow(Rng.FRand(), 1.35f) : Rng.FRand();
-				const float S = Sp.SizeMax > 0.f ? FMath::Lerp(Sp.SizeMin, Sp.SizeMax, SizeT) * 100.f / MaxDim : Rng.FRandRange(0.9f, 1.3f);
+				float S;
+				if (Sp.bTree)
+				{
+					S = FMath::Lerp(Sp.SizeMin, Sp.SizeMax, FMath::Pow(Rng.FRand(), 1.15f));
+				}
+				else
+				{
+					S = Sp.SizeMax > 0.f ? FMath::Lerp(Sp.SizeMin, Sp.SizeMax, Rng.FRand()) * 100.f / MaxDim : Rng.FRandRange(0.9f, 1.3f);
+				}
 				FVector Scale(S);
 				FQuat Rot(FVector::UpVector, Rng.FRandRange(0.f, 2.f * PI));
 				if (Sp.bAlignNormal)
 				{
 					Rot = FQuat::FindBetweenNormals(FVector::UpVector, N) * Rot;
 				}
-				else if (Sp.bTreeVariety)
+				else if (Sp.bTree)
 				{
-					const float AspectXY = Rng.FRandRange(0.84f, 1.18f);
-					const float AspectZ = Rng.FRandRange(0.88f, 1.24f);
-					Scale = FVector(S * AspectXY, S * AspectXY * Rng.FRandRange(0.93f, 1.07f), S * AspectZ);
-					const FQuat Lean(FRotator(Rng.FRandRange(-4.5f, 4.5f), 0.f, Rng.FRandRange(-4.5f, 4.5f)));
-					Rot = Lean * Rot;
+					const float AspectXY = Rng.FRandRange(0.88f, 1.16f);
+					Scale = FVector(S * AspectXY, S * AspectXY * Rng.FRandRange(0.93f, 1.07f), S * Rng.FRandRange(0.9f, 1.14f));
+					Rot = FQuat(FRotator(Rng.FRandRange(-2.f, 2.f), 0.f, Rng.FRandRange(-2.f, 2.f))) * Rot;
 				}
-				const float Z = GetTerrainHeightAt(X, Y) - (Box.Min.Z + Box.GetSize().Z * Sp.SinkFraction) * Scale.Z;
-				ISM->AddInstance(FTransform(Rot, FVector(X, Y, Z), Scale));
-				++Placed;
+				// Trees are authored with their pivot at ground level and roots below it.
+				float Z = GetTerrainHeightAt(X, Y) - (Box.Min.Z + Box.GetSize().Z * Sp.SinkFraction) * Scale.Z;
+				if (Sp.bTree && Box.Min.Z > -200.f && MaxDim > 500.f)
+				{
+					Z = GetTerrainHeightAt(X, Y) - FMath::Tan(FMath::DegreesToRadians(Slope)) * 60.f * Scale.X;
+				}
+				// Scanned variants sit metres from their pivot: stand the mesh itself on the sampled spot.
+				const FVector Off = Sp.bTree ? FVector::ZeroVector : Box.GetCenter() * FVector(1.f, 1.f, 0.f);
+				Placed.Emplace(Rot, FVector(X, Y, Z) - Rot.RotateVector(Off * Scale), Scale);
 			}
+			ISM->AddInstances(Placed, false, true);
 		}
 	}
-
 	// Hand-placed hero rocks: a rock shelter under the waterfall escarpment and sea stacks off the headland.
 	auto AddHero = [this, &ByName](float Xm, float Ym, float LiftM, FVector SizeM, FRotator Rot)
 	{
@@ -480,14 +609,49 @@ void ASapienBiomeWorld::ApplyRenderDistance()
 {
 	struct FCull { const TCHAR* Name; float Metres; };
 	static const FCull Culls[] = {
-		{ TEXT("Conifer"), 550 }, { TEXT("Woodland"), 550 }, { TEXT("Forest"), 550 }, { TEXT("Lone"), 550 },
-		{ TEXT("LoneFir"), 550 }, { TEXT("SaplingF"), 280 }, { TEXT("SaplingB"), 280 },
-		{ TEXT("Coastal"), 550 }, { TEXT("Quiver"), 450 },   { TEXT("Shore"), 450 },  { TEXT("Talus"), 300 },
-		{ TEXT("Mossy"), 300 },   { TEXT("Log"), 200 },      { TEXT("Stump"), 160 },  { TEXT("Roots"), 160 },
-		{ TEXT("Driftwood"), 180 }, { TEXT("UnderBush"), 140 },
-		{ TEXT("Bush"), 150 },    { TEXT("Shrub"), 120 },    { TEXT("Scrub"), 120 },  { TEXT("Snag"), 250 },
-		{ TEXT("Fern"), 75 },     { TEXT("Branch"), 70 },    { TEXT("Pebbles"), 60 }, { TEXT("Ribcage"), 250 },
-		{ TEXT("Fossil"), 120 },  { TEXT("Nest"), 90 },
+		{ TEXT("FirA"), 900 },
+		{ TEXT("FirB"), 900 },
+		{ TEXT("Cedar"), 900 },
+		{ TEXT("SpruceW"), 900 },
+		{ TEXT("SnagW"), 900 },
+		{ TEXT("FirT"), 900 },
+		{ TEXT("PineT"), 900 },
+		{ TEXT("SpruceT"), 900 },
+		{ TEXT("SpruceS"), 900 },
+		{ TEXT("PineS"), 900 },
+		{ TEXT("Alder"), 550 },
+		{ TEXT("Maple"), 550 },
+		{ TEXT("LoneAlder"), 550 },
+		{ TEXT("LonePine"), 550 },
+		{ TEXT("SnagS"), 550 },
+		{ TEXT("SnagD"), 550 },
+		{ TEXT("Coastal"), 550 },
+		{ TEXT("QuiverD"), 550 },
+		{ TEXT("Shore"), 450 },
+		{ TEXT("BoulderD"), 450 },
+		{ TEXT("Talus"), 300 },
+		{ TEXT("Mossy"), 300 },
+		{ TEXT("MossyW"), 300 },
+		{ TEXT("YoungW"), 300 },
+		{ TEXT("YoungT"), 300 },
+		{ TEXT("YoungS"), 300 },
+		{ TEXT("Ribcage"), 250 },
+		{ TEXT("Log"), 220 },
+		{ TEXT("Stump"), 170 },
+		{ TEXT("Roots"), 170 },
+		{ TEXT("Driftwood"), 170 },
+		{ TEXT("UnderBush"), 150 },
+		{ TEXT("Bush"), 150 },
+		{ TEXT("Shrub"), 130 },
+		{ TEXT("Scrub"), 130 },
+		{ TEXT("ScrubD"), 130 },
+		{ TEXT("Fossil"), 120 },
+		{ TEXT("Fern"), 90 },
+		{ TEXT("FernT"), 90 },
+		{ TEXT("Branch"), 90 },
+		{ TEXT("BranchD"), 90 },
+		{ TEXT("Nest"), 90 },
+		{ TEXT("Pebbles"), 60 },
 	};
 	static const float Scales[NumRenderDistances] = { 0.45f, 0.7f, 1.0f, 1.8f };
 
@@ -522,6 +686,7 @@ void ASapienBiomeWorld::BeginPlay()
 {
 	Super::BeginPlay();
 
+	BuildWorld();
 	ApplyRenderDistance();
 
 	for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It)
@@ -697,8 +862,15 @@ void ASapienBiomeWorld::StartMapAuditSweep()
 		{ TEXT("14_overview_highland"), FVector(-24000.f,-2000.f,12000.f), FVector(-48000.f,2000.f,1000.f) },
 		{ TEXT("15_overview_temperate"), FVector(6000.f,-19000.f,14000.f), FVector(-12000.f,3000.f,500.f) },
 		{ TEXT("16_overview_coastal"), FVector(23000.f,-6000.f,12000.f), FVector(49000.f,3000.f,0.f) },
-		{ TEXT("17_overview_world"), FVector(-4000.f,-52000.f,38000.f), FVector(0.f,0.f,0.f) },
-		{ TEXT("18_topdown"), FVector(0.f,-500.f,80000.f), FVector(0.f,0.f,0.f) },
+		{ TEXT("17_overview_world"), FVector(-60000.f,-180000.f,110000.f), FVector(-60000.f,40000.f,0.f) },
+		{ TEXT("18_topdown"), FVector(-60000.f,59000.f,260000.f), FVector(-60000.f,60000.f,0.f) },
+		{ TEXT("19_oregon_floor"), FVector(-6000.f,103000.f,170.f), FVector(2000.f,112000.f,1200.f) },
+		{ TEXT("20_oregon_canopy"), FVector(-14000.f,80000.f,9000.f), FVector(8000.f,120000.f,1000.f) },
+		{ TEXT("21_snow_floor"), FVector(-105000.f,2000.f,200.f), FVector(-121000.f,23000.f,600.f) },
+		{ TEXT("22_snow_peaks"), FVector(-80000.f,30000.f,9000.f), FVector(-140000.f,-10000.f,3000.f) },
+		{ TEXT("23_desert_floor"), FVector(-101000.f,93000.f,200.f), FVector(-90000.f,101000.f,900.f) },
+		{ TEXT("24_desert_dunes"), FVector(-108000.f,118000.f,4500.f), FVector(-140000.f,145000.f,500.f) },
+		{ TEXT("25_island_sea"), FVector(100000.f,-90000.f,45000.f), FVector(-60000.f,60000.f,0.f) },
 	};
 
 	const FString OutDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("MapAudit"));
@@ -711,7 +883,18 @@ void ASapienBiomeWorld::StartMapAuditSweep()
 	GetWorldTimerManager().SetTimer(*TimerHandle, [this, StepIdx, TimerHandle, OutDir]()
 	{
 		const int32 Step = *StepIdx;
-		const int32 ShotIndex = Step / 2;
+		int32 ShotIndex = Step / 2;
+		FString Only; // -SapienShot=name,name limits the sweep
+		if (FParse::Value(FCommandLine::Get(), TEXT("SapienShot="), Only, false))
+		{
+			TArray<FString> Wanted;
+			Only.ParseIntoArray(Wanted, TEXT(","));
+			while (ShotIndex < NumShots && !Wanted.ContainsByPredicate([&](const FString& W) { return FString(Shots[ShotIndex].Name).Contains(W); }))
+			{
+				*StepIdx += 2;
+				ShotIndex = *StepIdx / 2;
+			}
+		}
 		const bool bCapturePhase = (Step % 2) == 1;
 
 		if (ShotIndex >= NumShots)
@@ -721,7 +904,14 @@ void ASapienBiomeWorld::StartMapAuditSweep()
 			return;
 		}
 
-		const FAuditShot& S = Shots[ShotIndex];
+		FAuditShot S = Shots[ShotIndex];
+		FString Cam; // -SapienCam=x,y,height,lookX,lookY,lookHeight (cm) moves the first selected shot
+		TArray<FString> N;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SapienCam="), Cam, false) && Cam.ParseIntoArray(N, TEXT(",")) == 6)
+		{
+			S.CamXYOffset = FVector(FCString::Atof(*N[0]), FCString::Atof(*N[1]), FCString::Atof(*N[2]));
+			S.LookAtXY = FVector(FCString::Atof(*N[3]), FCString::Atof(*N[4]), FCString::Atof(*N[5]));
+		}
 		if (!bCapturePhase)
 		{
 			if (APlayerController* PC = GetWorld()->GetFirstPlayerController())

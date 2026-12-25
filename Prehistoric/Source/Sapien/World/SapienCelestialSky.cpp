@@ -38,32 +38,32 @@ ASapienCelestialSky::ASapienCelestialSky()
 	StarDomeComp->SetupAttachment(Root);
 	StarDomeComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	StarDomeComp->SetCastShadow(false);
-	StarDomeComp->SetRelativeScale3D(FVector(2400.f)); // 120,000 cm radius
+	StarDomeComp->SetRelativeScale3D(FVector(9600.f)); // 480,000 cm radius, beyond the far shore
 
 	// Crisp ~2.15 deg Sun disc (13% tighter for AAA realism) & matched ~2.45 deg Moon disc
 	SunMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SunSphere"));
 	SunMeshComp->SetupAttachment(Root);
 	SunMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	SunMeshComp->SetCastShadow(false);
-	SunMeshComp->SetRelativeScale3D(FVector(33.5f));
+	SunMeshComp->SetRelativeScale3D(FVector(134.f));
 
 	MoonMeshComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MoonSphere"));
 	MoonMeshComp->SetupAttachment(Root);
 	MoonMeshComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MoonMeshComp->SetCastShadow(false);
-	MoonMeshComp->SetRelativeScale3D(FVector(35.0f)); // at 82,000 cm -> 2.45 deg
+	MoonMeshComp->SetRelativeScale3D(FVector(140.f)); // at 328,000 cm -> 2.45 deg
 
 	MoonHaloComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MoonHalo"));
 	MoonHaloComp->SetupAttachment(Root);
 	MoonHaloComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MoonHaloComp->SetCastShadow(false);
-	MoonHaloComp->SetRelativeScale3D(FVector(145.f));
+	MoonHaloComp->SetRelativeScale3D(FVector(580.f));
 
 	CoronaPlaneComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SolarCorona"));
 	CoronaPlaneComp->SetupAttachment(Root);
 	CoronaPlaneComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CoronaPlaneComp->SetCastShadow(false);
-	CoronaPlaneComp->SetRelativeScale3D(FVector(180.f)); // r_limb=0.200 -> exact fit around 36.1 Moon disc!
+	CoronaPlaneComp->SetRelativeScale3D(FVector(720.f)); // r_limb=0.200 -> exact fit around 36.1 Moon disc!
 
 	if (SphereFinder.Succeeded())
 	{
@@ -120,7 +120,9 @@ ASapienCelestialSky::ASapienCelestialSky()
 
 	// Soft, natural shadows: eyes adapt locally, leaves and crevices get some sky light, blacks are not crushed.
 	FPostProcessSettings& PP = ExposurePPComp->Settings;
-	PP.bOverride_LocalExposureShadowContrastScale = true;    PP.LocalExposureShadowContrastScale = 0.62f;
+	PP.bOverride_IndirectLightingIntensity = true;           PP.IndirectLightingIntensity = 1.8f;
+	PP.bOverride_LumenSkylightLeaking = true;                PP.LumenSkylightLeaking = 0.12f; // keeps deep forest shade readable
+	PP.bOverride_LocalExposureShadowContrastScale = true;    PP.LocalExposureShadowContrastScale = 0.55f;
 	PP.bOverride_LocalExposureHighlightContrastScale = true; PP.LocalExposureHighlightContrastScale = 0.85f;
 	PP.bOverride_LocalExposureDetailStrength = true;         PP.LocalExposureDetailStrength = 1.1f;
 	PP.bOverride_LumenSkylightLeaking = true;                PP.LumenSkylightLeaking = 0.12f;
@@ -178,14 +180,7 @@ void ASapienCelestialSky::BeginPlay()
 			Air->SetAerialPespectiveViewDistanceScale(3.0f);
 		}
 	}
-	if (TActorIterator<AExponentialHeightFog> It{ GetWorld() })
-	{
-		UExponentialHeightFogComponent* Fog = It->GetComponent();
-		Fog->SetFogDensity(0.012f);
-		Fog->SetFogHeightFalloff(0.12f);
-		Fog->SetStartDistance(3000.f);
-		Fog->SetFogMaxOpacity(0.75f);
-	}
+	// Height fog and haze follow the weather: see ASapienWeatherFX.
 
 	UpdateCelestialBodies(0.f);
 
@@ -280,14 +275,14 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		CurrentMoonDir = -CurrentSunDir;
 	}
 
-	constexpr float SunOrbitRadiusCm  = 90000.f;
-	constexpr float MoonOrbitRadiusCm = 82000.f;
+	constexpr float SunOrbitRadiusCm  = 360000.f;
+	constexpr float MoonOrbitRadiusCm = 328000.f;
 
 	SunMeshComp->SetRelativeLocation(CurrentSunDir * SunOrbitRadiusCm);
 	MoonMeshComp->SetRelativeLocation(CurrentMoonDir * MoonOrbitRadiusCm);
 
 	// Matched 2.45 deg angular diameter; Moon = 1.03x Sun during Solar Eclipse Totality!
-	MoonMeshComp->SetRelativeScale3D(FVector(bSolarEclipse ? 36.1f : 35.0f));
+	MoonMeshComp->SetRelativeScale3D(FVector(bSolarEclipse ? 144.4f : 140.f));
 	MoonMeshComp->SetRelativeRotation((-CurrentMoonDir).Rotation());
 
 	const float SunElev = static_cast<float>(CurrentSunDir.Z);
@@ -300,7 +295,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	MoonMeshComp->SetVisibility(bShowMoon);
 
 	// Atmospheric Moon Halo billboard behind Moon
-	MoonHaloComp->SetRelativeLocation(CurrentMoonDir * (MoonOrbitRadiusCm + 1800.f));
+	MoonHaloComp->SetRelativeLocation(CurrentMoonDir * (MoonOrbitRadiusCm + 7200.f));
 	MoonHaloComp->SetRelativeRotation(FRotationMatrix::MakeFromZ(-CurrentMoonDir).Rotator());
 	const bool bShowHalo = bShowMoon && !bSolarEclipse && IllumFrac > 0.05f;
 	MoonHaloComp->SetVisibility(bShowHalo);
@@ -312,7 +307,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	}
 
 	// Solar Corona billboard centered behind pitch-black Moon (crisp asymmetric r^-3 streamers, zero interior leak!)
-	CoronaPlaneComp->SetRelativeLocation(CurrentSunDir * (MoonOrbitRadiusCm + 2200.f));
+	CoronaPlaneComp->SetRelativeLocation(CurrentSunDir * (MoonOrbitRadiusCm + 8800.f));
 	CoronaPlaneComp->SetRelativeRotation(FRotationMatrix::MakeFromZ(-CurrentSunDir).Rotator());
 	CoronaPlaneComp->SetVisibility(bSolarEclipse);
 	if (CoronaMID)

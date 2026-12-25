@@ -94,7 +94,7 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 			const float fx = u - I, fy = v - J;
 			const float H00 = G.At(I, J).H, H10 = G.At(I + 1, J).H, H01 = G.At(I, J + 1).H, H11 = G.At(I + 1, J + 1).H;
 			const T::Vertex& S = G.At(fx < 0.5f ? I : I + 1, fy < 0.5f ? J : J + 1);
-			if (S.Water > T::NoWater || S.Ice > 0.2f || S.Snow > 0.35f) continue;
+			if (S.Water > T::NoWater || S.Ice > 0.2f || S.Snow > 0.8f) continue;
 			if (Clearings.ContainsByPredicate([X, Y](const FVector& C) { return FMath::Square(X - C.X) + FMath::Square(Y - C.Y) < FMath::Square(C.Z); })) continue;
 			const float Slope = FMath::Max(FMath::Abs(H10 - H00), FMath::Abs(H01 - H00)) / T::Step;
 			if (Slope > 0.85f) continue;
@@ -104,7 +104,8 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 			const float Flower = FMath::PerlinNoise2D(FVector2D(X + 7000.f, Y - 3000.f) / 600.f);
 
 			EGround Ground;
-			if (S.Rock > 0.45f || S.Ash > 0.4f || Slope > 0.6f) { if (Roll > 0.25f) continue; Ground = EGround::Stones; }
+			if (S.Snow > 0.35f) { if (Roll > 0.05f) continue; Ground = EGround::Dry; } // dry tufts poke through the snow
+			else if (S.Rock > 0.45f || S.Ash > 0.4f || Slope > 0.6f) { if (Roll > 0.25f) continue; Ground = EGround::Stones; }
 			else if (S.Sand > 0.5f) { if (Roll > 0.16f + 0.2f * Patch) continue; Ground = Kind < 0.45f ? EGround::Stones : EGround::Dry; }
 			else if (S.Forest > 0.5f) { if (Roll > 0.6f + 0.3f * Patch) continue; Ground = Kind < 0.45f ? EGround::Forest : (Kind < 0.95f ? EGround::Meadow : EGround::Stones); }
 			else
@@ -122,7 +123,11 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 			const float Hcm = 100.f * (fy > fx ? H00 + (H11 - H01) * fx + (H01 - H00) * fy : H00 + (H10 - H00) * fx + (H11 - H10) * fy);
 			const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector,
 				FVector(-(H10 - H00) / T::Step, -(H01 - H00) / T::Step, 1.f).GetSafeNormal());
-			Cell.PerMesh[k].Add(FTransform(Tilt * FQuat(FRotator(0.f, Yaw, 0.f)), FVector(X, Y, Hcm - 2.0f), ClumpScale));
+			// The scanned variants keep their place in the source file, metres from the pivot: centre each clump on its spot.
+			const FQuat Turn = Tilt * FQuat(FRotator(0.f, Yaw, 0.f));
+			const UStaticMesh* Mesh = CoverLayers[k]->GetStaticMesh();
+			const FVector Off = Mesh ? Mesh->GetBoundingBox().GetCenter() * FVector(1.f, 1.f, 0.f) : FVector::ZeroVector;
+			Cell.PerMesh[k].Add(FTransform(Turn, FVector(X, Y, Hcm - 2.0f) - Turn.RotateVector(Off * ClumpScale), ClumpScale));
 		}
 	}
 	return Cell;

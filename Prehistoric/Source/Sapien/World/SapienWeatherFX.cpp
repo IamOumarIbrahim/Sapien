@@ -1,0 +1,453 @@
+#include "World/SapienWeatherFX.h"
+#include "World/SapienClockSubsystem.h"
+#include "World/SapienCelestialSky.h"
+#include "World/SapienBiomeWorld.h"
+#include "World/SapienTerrainGen.h"
+#include "Entities/SapienCampfireActor.h"
+#include "SapienCharacter.h"
+#include "ProceduralMeshComponent.h"
+#include "Camera/CameraComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Misc/CommandLine.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	const FVector VolcanoTop(-46800.f, 11200.f, 0.f);
+
+	void SetFall(UProceduralMeshComponent* C, const FVector& Velocity, float Width, float Length, const FLinearColor& Color, float Opacity, float Flutter)
+	{
+		if (UMaterialInstanceDynamic* M = C ? Cast<UMaterialInstanceDynamic>(C->GetMaterial(0)) : nullptr)
+		{
+			M->SetScalarParameterValue(TEXT("VX"), Velocity.X);
+			M->SetScalarParameterValue(TEXT("VY"), Velocity.Y);
+			M->SetScalarParameterValue(TEXT("VZ"), Velocity.Z);
+			M->SetScalarParameterValue(TEXT("W"), Width);
+			M->SetScalarParameterValue(TEXT("L"), Length);
+			M->SetScalarParameterValue(TEXT("Flutter"), Flutter);
+			M->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+			M->SetVectorParameterValue(TEXT("Color"), Color);
+		}
+	}
+
+	void Follow(UProceduralMeshComponent* C, const FVector& Centre, bool bShow)
+	{
+		if (!C) return;
+		C->SetVisibility(bShow);
+		if (!bShow) return;
+		C->SetWorldLocation(Centre);
+		if (UMaterialInstanceDynamic* M = Cast<UMaterialInstanceDynamic>(C->GetMaterial(0)))
+		{
+			M->SetVectorParameterValue(TEXT("Centre"), FLinearColor(Centre.X, Centre.Y, Centre.Z));
+		}
+	}
+}
+
+ASapienWeatherFX::ASapienWeatherFX()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Fall(TEXT("/Game/Environment/Weather/M_Precipitation.M_Precipitation"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Ember(TEXT("/Game/Environment/Weather/M_Ember.M_Ember"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Shimmer(TEXT("/Game/Environment/Weather/M_HeatHaze.M_HeatHaze"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Cloud(TEXT("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Smoke(TEXT("/Game/Environment/Crafted/Materials/M_CampfireSmoke.M_CampfireSmoke"));
+	static ConstructorHelpers::FObjectFinder<UMaterialParameterCollection> Mpc(TEXT("/Game/Environment/Weather/MPC_Weather.MPC_Weather"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	FallMaterial = Fall.Object;
+	EmberMaterial = Ember.Object;
+	HazeMaterial = Shimmer.Object;
+	CloudMaterial = Cloud.Object;
+	SmokeMaterial = Smoke.Object;
+	Params = Mpc.Object;
+
+	Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("Clouds"));
+	Clouds->SetupAttachment(RootComponent);
+
+	Haze = CreateDefaultSubobject<UPostProcessComponent>(TEXT("HeatPost"));
+	Haze->SetupAttachment(RootComponent);
+	Haze->bUnbound = true;
+	Haze->Priority = 11.f;
+
+	Lightning = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("Lightning"));
+	Lightning->SetupAttachment(RootComponent);
+	Lightning->SetRelativeRotation(FRotator(-55.f, 40.f, 0.f));
+	Lightning->SetLightColor(FLinearColor(0.75f, 0.82f, 1.f));
+	Lightning->SetIntensity(0.f);
+	Lightning->SetCastShadows(false);
+	Lightning->SetAtmosphereSunLight(false);
+	Lightning->SetVisibility(false);
+
+	Crater = CreateDefaultSubobject<UPointLightComponent>(TEXT("CraterGlow"));
+	Crater->SetupAttachment(RootComponent);
+	Crater->SetUsingAbsoluteLocation(true);
+	Crater->SetLightColor(FLinearColor(1.f, 0.28f, 0.05f));
+	Crater->SetIntensityUnits(ELightUnits::Candelas);
+	Crater->SetAttenuationRadius(9000.f);
+	Crater->SetCastShadows(false);
+	Crater->SetVisibility(false);
+
+	for (int32 i = 0; i < 6; ++i)
+	{
+		UStaticMeshComponent* Card = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("Plume%d"), i));
+		Card->SetupAttachment(RootComponent);
+		Card->SetUsingAbsoluteLocation(true);
+		Card->SetStaticMesh(Plane.Object);
+		Card->SetMaterial(0, SmokeMaterial);
+		Card->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Card->SetCastShadow(false);
+		Card->SetVisibility(false);
+		Plume.Add(Card);
+	}
+}
+
+UProceduralMeshComponent* ASapienWeatherFX::MakeParticles(FName Name, UMaterialInterface* Material, int32 Count, float Box, float Height)
+{
+	UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, Name);
+	Mesh->SetupAttachment(RootComponent);
+	Mesh->SetUsingAbsoluteLocation(true);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetCastShadow(false);
+	Mesh->bUseAsyncCooking = false;
+
+	TArray<FVector> Verts, Normals;
+	TArray<int32> Tris;
+	TArray<FVector2D> UV0, UV1, UV2, UV3;
+	FRandomStream Rng(GetTypeHash(Name));
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FVector Seed(Rng.FRand(), Rng.FRand(), Rng.FRand());
+		const int32 Base = Verts.Num();
+		for (const FVector2D& Corner : { FVector2D(0, 0), FVector2D(1, 0), FVector2D(1, 1), FVector2D(0, 1) })
+		{
+			// the material places every corner; these positions only give the mesh its bounds
+			Verts.Add((Seed - FVector(0.5f)) * FVector(Box, Box, Height));
+			UV0.Add(Corner);
+			UV1.Add(FVector2D(Seed.X, Seed.Y));
+			UV2.Add(FVector2D(Seed.Z, 0.f));
+		}
+		Tris.Append({ Base, Base + 1, Base + 2, Base, Base + 2, Base + 3 });
+	}
+	Mesh->CreateMeshSection_LinearColor(0, Verts, Tris, Normals, UV0, UV1, UV2, UV3, TArray<FLinearColor>(), TArray<FProcMeshTangent>(), false);
+	if (Material)
+	{
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Material, this);
+		MID->SetScalarParameterValue(TEXT("Box"), Box);
+		MID->SetScalarParameterValue(TEXT("BoxZ"), Height);
+		Mesh->SetMaterial(0, MID);
+	}
+	Mesh->RegisterComponent();
+	Mesh->SetVisibility(false);
+	return Mesh;
+}
+
+void ASapienWeatherFX::BeginPlay()
+{
+	Super::BeginPlay();
+	Rain = MakeParticles(TEXT("Rain"), FallMaterial, 9000, 2600.f, 1800.f);
+	Snow = MakeParticles(TEXT("Snow"), FallMaterial, 8000, 2800.f, 1600.f);
+	Dust = MakeParticles(TEXT("Dust"), FallMaterial, 4000, 3000.f, 900.f);
+	Ash = MakeParticles(TEXT("Ash"), FallMaterial, 4000, 3000.f, 1600.f);
+	Lava = MakeParticles(TEXT("Lava"), EmberMaterial, 900, 4000.f, 9000.f);
+	if (CloudMaterial) Clouds->SetMaterial(CloudMaterial);
+	Clouds->SetVisibility(false);
+	if (HazeMaterial)
+	{
+		HazeMID = UMaterialInstanceDynamic::Create(HazeMaterial, this);
+	}
+	const TCHAR* Cmd = FCommandLine::Get();
+	bAuto = !FCString::Stristr(Cmd, TEXT("SapienBenchmark")) && !FCString::Stristr(Cmd, TEXT("Audit")) && !FCString::Stristr(Cmd, TEXT("Shots"));
+}
+
+void ASapienWeatherFX::Flash(const UWorld* World, float Strength)
+{
+	for (TActorIterator<ASapienWeatherFX> It(const_cast<UWorld*>(World)); It; ++It)
+	{
+		It->FlashLeft = 0.45f;
+		It->FlashStrength = Strength;
+	}
+}
+
+/** Weather changes every few minutes; what comes next depends on season, hour and where the player stands. */
+void ASapienWeatherFX::Direct(float DeltaSeconds, FSapienClock& Clock, const FVector& Eye)
+{
+	// a change from the debug panel (or a test) holds for a while
+	if (Clock.Weather != LastWeather)
+	{
+		LastWeather = Clock.Weather;
+		NextChange = 240.f;
+	}
+	if (EventLeft > 0.f && (EventLeft -= DeltaSeconds) <= 0.f)
+	{
+		Clock.CurrentEvent = ESapienEvent::None;
+	}
+	if (!bAuto || (NextChange -= DeltaSeconds) > 0.f) return;
+	NextChange = FMath::FRandRange(90.f, 200.f);
+
+	const SapienTerrain::Climate C = SapienTerrain::ClimateAt(Eye.X * 0.01f, Eye.Y * 0.01f);
+	const ESapienSeason Season = Clock.GetSeason();
+	const float Night = Clock.IsDay() ? 0.6f : 1.4f;
+	float W[6] = { 3.f, 1.f, 0.f, 2.f, 2.f, 0.8f }; // Clear, Rain, Snow, Sunny, Cloudy, Foggy
+	switch (Season)
+	{
+	case ESapienSeason::Spring: W[1] = 2.f; break;
+	case ESapienSeason::Summer: W[1] = 0.4f; W[3] = 6.f; W[5] = 0.3f; break;
+	case ESapienSeason::Autumn: W[1] = 3.f; W[4] = 3.f; W[5] = 1.5f; break;
+	case ESapienSeason::Winter: W[1] = 1.f; W[2] = 3.f; W[3] = 0.5f; W[4] = 3.f; break;
+	}
+	W[1] *= Night * (1.f + 1.5f * C.Rainforest) * (1.f - 0.9f * C.Desert);
+	W[2] = (W[2] + 3.f * C.Snow) * Night * (1.f - C.Desert);
+	W[3] *= 1.f + 3.f * C.Desert;
+	W[5] *= 1.f + 2.f * C.Rainforest;
+	float Total = 0.f;
+	for (float V : W) Total += V;
+	float Roll = FMath::FRand() * Total;
+	int32 Pick = 0;
+	while (Pick < 5 && (Roll -= W[Pick]) > 0.f) ++Pick;
+	Clock.Weather = LastWeather = static_cast<EWeatherType>(Pick);
+
+	// rare events that suit the place and the season
+	if (Clock.CurrentEvent == ESapienEvent::None && FMath::FRand() < 0.06f)
+	{
+		TArray<ESapienEvent> Possible = { ESapienEvent::Earthquake, ESapienEvent::VolcanoEruption };
+		if (Season == ESapienSeason::Spring || Season == ESapienSeason::Autumn) Possible.Add(ESapienEvent::Flood);
+		if (Season == ESapienSeason::Summer) Possible.Add(ESapienEvent::Drought);
+		if (C.Desert > 0.5f) Possible.Add(ESapienEvent::Sandstorm);
+		if (C.Snow > 0.5f || Season == ESapienSeason::Winter) Possible.Add(ESapienEvent::Snowstorm);
+		if (Clock.GetMoonPhase() == ESapienMoonPhase::NewMoon && Clock.IsDay()) Possible.Add(ESapienEvent::SolarEclipse);
+		if (Clock.GetMoonPhase() == ESapienMoonPhase::FullMoon && !Clock.IsDay()) Possible.Add(ESapienEvent::LunarEclipse);
+		Clock.CurrentEvent = Possible[FMath::RandHelper(Possible.Num())];
+		EventLeft = Clock.CurrentEvent == ESapienEvent::Earthquake ? 25.f : Clock.CurrentEvent == ESapienEvent::Drought ? 600.f : 120.f;
+	}
+}
+
+void ASapienWeatherFX::UpdateFires()
+{
+	for (TActorIterator<ASapienCampfireActor> It(GetWorld()); It; ++It)
+	{
+		if (Fires.Contains(*It)) continue;
+		Fires.Add(*It, It->FindComponentByClass<UPointLightComponent>());
+		UProceduralMeshComponent* Sparks = MakeParticles(*FString::Printf(TEXT("Embers%d"), Fires.Num()), EmberMaterial, 60, 55.f, 230.f);
+		SetFall(Sparks, FVector(6.f, 3.f, 85.f), 1.1f, 2.6f, FLinearColor(14.f, 4.2f, 0.6f), 0.9f, 9.f);
+		Follow(Sparks, It->GetActorLocation() + FVector(0.f, 0.f, 150.f), true);
+	}
+}
+
+void ASapienWeatherFX::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UWorld* World = GetWorld();
+	USapienClockSubsystem* Sub = World->GetSubsystem<USapienClockSubsystem>();
+	APlayerController* PC = World->GetFirstPlayerController();
+	if (!Sub || !PC || !PC->PlayerCameraManager) return;
+	FSapienClock& Clock = Sub->Clock;
+	const FVector Eye = PC->PlayerCameraManager->GetCameraLocation();
+	const FVector Look = PC->PlayerCameraManager->GetCameraRotation().Vector();
+	const float Now = World->GetTimeSeconds();
+	Direct(DeltaSeconds, Clock, Eye);
+
+	// visual checks: -SapienWeather=0..5 -SapienEvent=0..8 -SapienSeason=0..3 hold the sky in one state
+	int32 Forced = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SapienWeather="), Forced)) Clock.Weather = LastWeather = static_cast<EWeatherType>(FMath::Clamp(Forced, 0, 5));
+	if (FParse::Value(FCommandLine::Get(), TEXT("SapienEvent="), Forced)) { Clock.CurrentEvent = static_cast<ESapienEvent>(FMath::Clamp(Forced, 0, 8)); EventLeft = 0.f; }
+	if (FParse::Value(FCommandLine::Get(), TEXT("SapienSeason="), Forced))
+	{
+		Clock.Elapsed = FMath::Clamp(Forced, 0, 3) * FSapienClock::SeasonSeconds + FMath::Fmod(Clock.Elapsed, FSapienClock::DaySeconds);
+	}
+
+	const SapienTerrain::Climate C = SapienTerrain::ClimateAt(Eye.X * 0.01f, Eye.Y * 0.01f);
+	const ESapienEvent Event = Clock.CurrentEvent;
+	const ESapienSeason Season = Clock.GetSeason();
+	const bool bSnowStorm = Event == ESapienEvent::Snowstorm;
+	const bool bSandStorm = Event == ESapienEvent::Sandstorm;
+	const bool bEruption = Event == ESapienEvent::VolcanoEruption;
+	const bool bRainW = Clock.Weather == EWeatherType::Rain || Event == ESapienEvent::Flood;
+	const bool bSnowW = Clock.Weather == EWeatherType::Snow;
+
+	// rain falls as snow in the snow country, and neither reaches the desert floor as snow
+	const float WantRain = bRainW && !bSnowStorm ? 1.f - C.Snow : 0.f;
+	const float WantSnow = bSnowStorm ? 1.f : bSnowW ? 0.7f * (1.f - C.Desert) : bRainW ? 0.6f * C.Snow : 0.f;
+	RainNow = FMath::FInterpConstantTo(RainNow, WantRain, DeltaSeconds, 0.35f);
+	SnowNow = FMath::FInterpConstantTo(SnowNow, WantSnow, DeltaSeconds, 0.35f);
+	DustNow = FMath::FInterpConstantTo(DustNow, bSandStorm ? 1.f : 0.f, DeltaSeconds, 0.25f);
+	AshNow = FMath::FInterpConstantTo(AshNow, bEruption ? 1.f : 0.f, DeltaSeconds, 0.15f);
+
+	const ASapienCelestialSky* Sky = nullptr;
+	if (TActorIterator<ASapienCelestialSky> It{ World }) { Sky = *It; }
+	const float SunUp = Sky ? static_cast<float>(Sky->GetSunDirection().Z) : 1.f;
+	const float Day = FMath::SmoothStep(-0.08f, 0.2f, SunUp);
+	const float Golden = FMath::SmoothStep(-0.05f, 0.1f, SunUp) * (1.f - FMath::SmoothStep(0.18f, 0.45f, SunUp));
+	const float Lum = FMath::Lerp(0.02f, 1.f, Day);
+	const float Gust = 1.f + 0.35f * FMath::Sin(Now * 0.43f) * FMath::Sin(Now * 0.17f);
+
+	// ------------------------------------------------------------ precipitation
+	const FVector Ahead = Eye + FVector(Look.X, Look.Y, 0.f) * 700.f;
+	Follow(Rain, Ahead + FVector(0, 0, 300), RainNow > 0.02f);
+	SetFall(Rain, FVector(160.f * Gust, 60.f, -1500.f), 0.7f, 60.f, FLinearColor(0.55f, 0.62f, 0.72f) * FMath::Max(Lum, 0.08f), 0.55f * RainNow, 0.f);
+	Follow(Snow, Ahead + FVector(0, 0, 200), SnowNow > 0.02f);
+	SetFall(Snow, FVector(bSnowStorm ? 800.f * Gust : 50.f, bSnowStorm ? 250.f : 20.f, bSnowStorm ? -260.f : -110.f),
+		bSnowStorm ? 2.6f : 2.2f, bSnowStorm ? 7.f : 2.2f, FLinearColor(0.85f, 0.88f, 0.95f) * FMath::Max(Lum, 0.1f), 0.9f * SnowNow, bSnowStorm ? 20.f : 35.f);
+	Follow(Dust, Ahead + FVector(0, 0, 100), DustNow > 0.02f);
+	SetFall(Dust, FVector(1500.f * Gust, 500.f, -30.f), 2.f, 26.f, FLinearColor(0.55f, 0.34f, 0.17f) * FMath::Max(Lum, 0.08f), 0.7f * DustNow, 40.f);
+	Follow(Ash, Ahead + FVector(0, 0, 200), AshNow > 0.02f);
+	SetFall(Ash, FVector(90.f, 40.f, -70.f), 2.4f, 2.4f, FLinearColor(0.05f, 0.045f, 0.045f), 0.85f * AshNow, 45.f);
+
+	// ------------------------------------------------------------ ground: wet, snow, season
+	Wetness = FMath::Clamp(Wetness + DeltaSeconds * (RainNow > 0.1f ? RainNow / 25.f : Clock.Weather == EWeatherType::Sunny ? -1.f / 45.f : -1.f / 120.f), 0.f, 1.f);
+	const float Base = Season == ESapienSeason::Winter ? 0.55f : 0.f;
+	const float WantCover = SnowNow > 0.1f ? 1.f : Base;
+	const float Rate = SnowNow > 0.1f ? SnowNow / (bSnowStorm ? 20.f : 60.f) : Season == ESapienSeason::Summer ? 1.f / 30.f : 1.f / 100.f;
+	SnowCover = FMath::FInterpConstantTo(SnowCover, WantCover, DeltaSeconds, Rate);
+	if (FCString::Stristr(FCommandLine::Get(), TEXT("SapienWeather=")) || FCString::Stristr(FCommandLine::Get(), TEXT("SapienEvent=")))
+	{
+		SnowCover = WantCover; // a held state starts settled
+		Wetness = RainNow > 0.1f ? 1.f : Wetness;
+	}
+	if (Params)
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Wetness"), Wetness);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("SnowCover"), SnowCover * (1.f - C.Desert));
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Autumn"), Season == ESapienSeason::Autumn ? 1.f : 0.f);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Drought"), Event == ESapienEvent::Drought ? 1.f : 0.f);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Wind"), bSnowStorm || bSandStorm ? 5.f : bRainW ? 2.2f : 1.f);
+	}
+
+	// ------------------------------------------------------------ water level
+	const float WantWater = Event == ESapienEvent::Flood ? 130.f : Event == ESapienEvent::Drought ? -45.f : 0.f;
+	WaterOffset = FMath::FInterpConstantTo(WaterOffset, WantWater, DeltaSeconds, 8.f);
+	for (TActorIterator<ASapienBiomeWorld> It(World); It; ++It) It->SetWaterOffset(WaterOffset);
+
+	// ------------------------------------------------------------ haze and fog
+	float Density = 0.05f;
+	switch (Clock.Weather)
+	{
+	case EWeatherType::Sunny:  Density = 0.035f; break;
+	case EWeatherType::Cloudy: Density = 0.07f; break;
+	case EWeatherType::Foggy:  Density = 0.6f;  break;
+	default: break;
+	}
+	// morning mist lies in the forests, the desert air is clearer
+	const float Dawn = FMath::Max(0.f, 1.f - FMath::Abs(static_cast<float>(Clock.GetGameHour()) - 7.f) / 2.5f);
+	Density *= (1.f + 0.6f * C.Rainforest + Dawn * (0.5f + C.Rainforest)) * (1.f - 0.4f * C.Desert);
+	Density = FMath::Max(Density, FMath::Max3(RainNow * 0.09f, SnowNow * (bSnowStorm ? 0.8f : 0.15f), DustNow * 0.45f));
+	Density = FMath::Max(Density, AshNow * 0.1f);
+	FogNow = FMath::FInterpTo(FogNow, Density, DeltaSeconds, 0.6f);
+
+	FLinearColor FogColor = FMath::Lerp(FLinearColor(0.30f, 0.40f, 0.52f), FLinearColor(0.62f, 0.36f, 0.20f), Golden * 0.7f);
+	FogColor = FMath::Lerp(FogColor, FLinearColor(0.34f, 0.36f, 0.39f), FMath::Clamp(FMath::Max(CloudNow, SnowNow), 0.f, 1.f));
+	FogColor = FMath::Lerp(FogColor, FLinearColor(0.50f, 0.28f, 0.13f), DustNow);
+	FogColor = FMath::Lerp(FogColor, FLinearColor(0.11f, 0.085f, 0.075f), AshNow);
+	FogColor = FMath::Lerp(FogColor, FLinearColor(0.55f, 0.40f, 0.27f), C.Desert * 0.4f);
+	FogColor *= Event == ESapienEvent::SolarEclipse ? 0.05f : Lum;
+	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
+	{
+		UExponentialHeightFogComponent* Fog = It->GetComponent();
+		Fog->SetMobility(EComponentMobility::Movable); // a static fog ignores every change below
+		It->SetActorLocation(FVector(Eye.X, Eye.Y, 300.f));
+		Fog->SetFogDensity(FogNow);
+		Fog->SetFogHeightFalloff(FogNow > 0.12f ? 0.04f : 0.09f);
+		Fog->SetFogInscatteringColor(FogColor);
+		Fog->SetStartDistance(FogNow > 0.12f ? 0.f : 1200.f);
+		Fog->SetFogMaxOpacity(FogNow > 0.12f ? 0.98f : 0.88f);
+		Fog->SetFogCutoffDistance(600000.f); // sun, moon and stars lie beyond
+		const bool bVolumetric = ASapienBiomeWorld::GetRenderDistance() >= 2;
+		Fog->SetVolumetricFog(bVolumetric);
+		Fog->SetVolumetricFogDistance(7000.f);
+		// cool the low warm sun out of fog and driven snow
+		Fog->SetVolumetricFogAlbedo(Clock.Weather == EWeatherType::Foggy || SnowNow > 0.5f ? FColor(170, 195, 235) : FColor::White);
+		Fog->SetVolumetricFogExtinctionScale(FogNow > 0.5f ? 1.8f : 0.8f); // thick fog and blizzards close in
+		Fog->SetVolumetricFogScatteringDistribution(0.6f); // forward scattering: light shafts through the trees
+	}
+
+	// ------------------------------------------------------------ clouds and lightning
+	const float WantCloud = bRainW || bSnowW || bSnowStorm || Clock.Weather == EWeatherType::Cloudy || bEruption ? 1.f : 0.f;
+	CloudNow = FMath::FInterpConstantTo(CloudNow, WantCloud, DeltaSeconds, 0.2f);
+	Clouds->SetVisibility(CloudNow > 0.5f);
+
+	if (FlashLeft > 0.f)
+	{
+		FlashLeft -= DeltaSeconds;
+		const bool bOn = FlashLeft > 0.32f || (FlashLeft > 0.08f && FlashLeft < 0.2f);
+		Lightning->SetVisibility(bOn);
+		Lightning->SetIntensity(bOn ? 22.f * FlashStrength : 0.f);
+	}
+	else Lightning->SetVisibility(false);
+
+	// ------------------------------------------------------------ summer heat: shimmer, mirage, glare
+	const float Summer = Season == ESapienSeason::Summer ? 1.f : Season == ESapienSeason::Winter ? 0.f : 0.25f;
+	const bool bHot = (Clock.Weather == EWeatherType::Sunny || Clock.Weather == EWeatherType::Clear) && Event != ESapienEvent::SolarEclipse;
+	const float Noon = FMath::SmoothStep(0.15f, 0.55f, SunUp);
+	const float Heat = bHot ? FMath::Clamp(FMath::Max(Summer, C.Desert * 0.8f) * (1.f - C.Snow) * Noon * (1.f + 0.6f * C.Desert), 0.f, 1.6f) : 0.f;
+	if (HazeMID)
+	{
+		HazeMID->SetScalarParameterValue(TEXT("Heat"), Heat);
+		HazeMID->SetScalarParameterValue(TEXT("Mirage"), Heat * FMath::Clamp(0.25f + C.Desert, 0.f, 1.f));
+		Haze->Settings.WeightedBlendables.Array.Reset();
+		if (Heat > 0.02f) Haze->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, HazeMID));
+	}
+	Haze->Settings.bOverride_LensFlareIntensity = true;
+	Haze->Settings.LensFlareIntensity = 0.6f * Heat;
+	Haze->Settings.bOverride_WhiteTemp = Heat > 0.02f;
+	Haze->Settings.WhiteTemp = 6500.f + 900.f * FMath::Min(Heat, 1.f);
+
+	// ------------------------------------------------------------ eruption
+	for (TActorIterator<ASapienBiomeWorld> It(World); It; ++It)
+	{
+		const float Top = It->GetTerrainHeightAt(VolcanoTop.X, VolcanoTop.Y);
+		const FVector Mouth(VolcanoTop.X, VolcanoTop.Y, Top);
+		Crater->SetVisibility(AshNow > 0.01f);
+		Crater->SetWorldLocation(Mouth + FVector(0, 0, 2500));
+		Crater->SetIntensity(AshNow * 3.0e5f * (0.8f + 0.2f * FMath::Sin(Now * 7.f)));
+		Follow(Lava, Mouth + FVector(0, 0, 4500), AshNow > 0.02f);
+		SetFall(Lava, FVector(250.f, 120.f, 1400.f), 45.f, 110.f, FLinearColor(30.f, 6.f, 0.6f), AshNow, 120.f);
+		const FRotator Face(0.f, (Eye - Mouth).Rotation().Yaw + 90.f, 90.f);
+		for (int32 i = 0; i < Plume.Num(); ++i)
+		{
+			Plume[i]->SetVisibility(AshNow > 0.05f);
+			Plume[i]->SetWorldLocation(Mouth + FVector(i * 1800.f, i * 700.f, 3500.f + i * 4200.f));
+			Plume[i]->SetWorldRotation(Face + FRotator(0.f, i * 17.f - 40.f, 0.f));
+			Plume[i]->SetWorldScale3D(FVector(70.f + i * 26.f, 110.f + i * 20.f, 1.f) * FMath::Max(AshNow, 0.05f));
+		}
+	}
+
+	// ------------------------------------------------------------ campfires
+	if ((FireScan -= DeltaSeconds) <= 0.f)
+	{
+		FireScan = 1.5f;
+		UpdateFires();
+	}
+	for (auto& Pair : Fires)
+	{
+		if (UPointLightComponent* Glow = Pair.Value.Get())
+		{
+			const float N = FMath::PerlinNoise1D(Now * 6.3f) * 0.6f + FMath::PerlinNoise1D(Now * 17.f) * 0.4f;
+			Glow->SetIntensity(34.f * (1.f + 0.35f * N));
+		}
+	}
+
+	// ------------------------------------------------------------ earthquake
+	if (const ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
+	{
+		if (UCameraComponent* Cam = Char->GetFirstPersonCameraComponent())
+		{
+			const FVector Shake = Event == ESapienEvent::Earthquake
+				? FVector(FMath::PerlinNoise1D(Now * 11.f), FMath::PerlinNoise1D(Now * 13.f + 7.f), FMath::PerlinNoise1D(Now * 17.f + 3.f)) * 7.f
+				: FVector::ZeroVector;
+			if (Shake != LastShake) Cam->AddWorldOffset(Shake - LastShake);
+			LastShake = Shake;
+		}
+	}
+}

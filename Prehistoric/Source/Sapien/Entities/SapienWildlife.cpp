@@ -109,11 +109,13 @@ void SpawnSapienWildlife(UWorld& World)
 			continue;
 		}
 		// Group counts are per 400 m strip of the old map; the square world is three strips deep.
-		for (int32 Group = 0; Group < FMath::RoundToInt(Herd.Groups * 2.2f); ++Group)
+		for (int32 Group = 0; Group < FMath::RoundToInt(Herd.Groups * 3.6f); ++Group)
 		{
 			for (int32 Attempt = 0; Attempt < 4000; ++Attempt)
 			{
-				const float X = Rng.FRandRange(Herd.MinX, Herd.MaxX), Y = Rng.FRandRange(-580.f, 580.f);
+				// Each herd also roams the matching band of the new quarters west and north of the first one.
+				const float West = Rng.FRand() < 0.5f ? -1200.f : 0.f;
+				const float X = Rng.FRandRange(Herd.MinX, Herd.MaxX) + West, Y = Rng.FRandRange(-580.f, 1700.f);
 				const bool bDangerous = Herd.Type == E::Wolf || Herd.Type == E::CaveBear || Herd.Type == E::CaveLion ||
 					Herd.Type == E::CaveHyena || Herd.Type == E::SabertoothCat || Herd.Type == E::Crocodile || Herd.Type == E::Viper;
 				if (FVector2D(X, Y).Size() < (bDangerous ? 110.f : 25.f) || !Suits(Herd.Place, X, Y))

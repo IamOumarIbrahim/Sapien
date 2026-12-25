@@ -6,17 +6,18 @@
 
 namespace SapienTerrain
 {
-	constexpr int NX = 961, NY = 961;                 // inner playable grid
-	constexpr float X0 = -600.f, Y0 = -600.f, Step = 1.25f;
-	constexpr int OX = 281, OY = 281;                 // coarse far-field grid around it
-	constexpr float OX0 = -1400.f, OY0 = -1400.f, OStep = 10.f;
+	// The island spans 2.4 km; the first 1.2 km world is its south-eastern quarter.
+	constexpr int NX = 1301, NY = 1301;               // inner playable grid
+	constexpr float X0 = -1900.f, Y0 = -700.f, Step = 2.f;
+	constexpr int OX = 213, OY = 213;                 // coarse open-sea grid around it
+	constexpr float OX0 = -5900.f, OY0 = -4700.f, OStep = 50.f;
 	constexpr float NoWater = -1000.f;
 
 	struct Vertex
 	{
 		float H = 0.f;
 		float Water = NoWater; // water surface height, NoWater if dry
-		float Rock = 0.f, Snow = 0.f, Ash = 0.f, Wet = 0.f, Sand = 0.f, Forest = 0.f, Ice = 0.f;
+		float Rock = 0.f, Snow = 0.f, Ash = 0.f, Wet = 0.f, Sand = 0.f, Forest = 0.f, Ice = 0.f, Desert = 0.f;
 	};
 
 	struct Grid
@@ -29,6 +30,12 @@ namespace SapienTerrain
 	};
 
 	struct World { Grid Inner, Outer; };
+
+	/** Regional climate weights in [0, 1] at a point in metres. */
+	struct Climate { float Snow = 0.f, Desert = 0.f, Rainforest = 0.f; };
+	Climate ClimateAt(float x, float y);
+	/** Approximate metres to the sea: positive on the island, negative offshore. */
+	float LandDistance(float x, float y);
 
 	/** Built once and cached. Deterministic. */
 	const World& Get();
