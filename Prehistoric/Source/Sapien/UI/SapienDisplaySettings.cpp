@@ -1,9 +1,23 @@
 #include "UI/SapienDisplaySettings.h"
 #include "Misc/ConfigCacheIni.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
 	const TCHAR* DisplaySection = TEXT("Sapien.Display");
+
+	// Menu order. MSAA is left out: it needs forward shading.
+	struct FAAMethod { int32 Value; const TCHAR* Name; };
+	const FAAMethod AAMethods[] = { { 4, TEXT("TSR") }, { 2, TEXT("TAA") }, { 5, TEXT("SMAA") }, { 1, TEXT("FXAA") }, { 0, TEXT("Off") } };
+
+	int32 AAIndex(int32 Value)
+	{
+		for (int32 i = 0; i < UE_ARRAY_COUNT(AAMethods); ++i)
+		{
+			if (AAMethods[i].Value == Value) return i;
+		}
+		return 0;
+	}
 }
 
 FSapienDisplaySettings& FSapienDisplaySettings::Get()
@@ -26,6 +40,7 @@ FSapienDisplaySettings& FSapienDisplaySettings::Get()
 			GConfig->GetFloat(DisplaySection, TEXT("ShadowContrast"), S.ShadowContrast, GGameUserSettingsIni);
 			GConfig->GetFloat(DisplaySection, TEXT("HighlightContrast"), S.HighlightContrast, GGameUserSettingsIni);
 			GConfig->GetFloat(DisplaySection, TEXT("Firelight"), S.Firelight, GGameUserSettingsIni);
+			GConfig->GetInt(DisplaySection, TEXT("AntiAliasing"), S.AntiAliasing, GGameUserSettingsIni);
 		}
 		return S;
 	}();
@@ -47,5 +62,27 @@ void FSapienDisplaySettings::Save() const
 	GConfig->SetFloat(DisplaySection, TEXT("ShadowContrast"), ShadowContrast, GGameUserSettingsIni);
 	GConfig->SetFloat(DisplaySection, TEXT("HighlightContrast"), HighlightContrast, GGameUserSettingsIni);
 	GConfig->SetFloat(DisplaySection, TEXT("Firelight"), Firelight, GGameUserSettingsIni);
+	GConfig->SetInt(DisplaySection, TEXT("AntiAliasing"), AntiAliasing, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
+}
+
+void FSapienDisplaySettings::ApplyAntiAliasing() const
+{
+	if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod")))
+	{
+		// SetByCode, so it wins over the project setting in DefaultEngine.ini.
+		Var->Set(AAMethods[AAIndex(AntiAliasing)].Value, ECVF_SetByCode);
+	}
+}
+
+void FSapienDisplaySettings::CycleAntiAliasing()
+{
+	AntiAliasing = AAMethods[(AAIndex(AntiAliasing) + 1) % UE_ARRAY_COUNT(AAMethods)].Value;
+	ApplyAntiAliasing();
+	Save();
+}
+
+const TCHAR* FSapienDisplaySettings::GetAntiAliasingName() const
+{
+	return AAMethods[AAIndex(AntiAliasing)].Name;
 }

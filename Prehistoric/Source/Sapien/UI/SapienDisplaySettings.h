@@ -19,6 +19,11 @@ struct FSapienDisplaySettings
 	float HighlightContrast = 0.65f; // lower holds back bright areas
 	float Firelight = 1.f;          // 0.3..2
 
+	int32 AntiAliasing = 4;         // EAntiAliasingMethod: 0 off, 1 FXAA, 2 TAA, 4 TSR, 5 SMAA
+
 	static FSapienDisplaySettings& Get();
+	void ApplyAntiAliasing() const;
+	void CycleAntiAliasing();
+	const TCHAR* GetAntiAliasingName() const;
 	void Save() const;
 };

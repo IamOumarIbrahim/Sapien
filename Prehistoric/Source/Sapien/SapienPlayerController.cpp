@@ -16,6 +16,7 @@
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
 #include "UI/SSapienMenu.h"
+#include "UI/SapienDisplaySettings.h"
 #include "Containers/Ticker.h"
 #include "UnrealClient.h"
 #include "Kismet/GameplayStatics.h"
@@ -41,6 +42,8 @@ void ASapienPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController())
 	{
+		FSapienDisplaySettings::Get().ApplyAntiAliasing();
+
 		// A clean launch shows the title screen. New Game and Restart reload with ?SapienPlay.
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))

@@ -195,6 +195,7 @@ TSharedRef<SWidget> SSapienMenu::MakeSettings(const FSimpleDelegate& OnRenderDis
 	Add(MakeButton(LOCTEXT("ResetPicture", "Reset picture to defaults"), FSimpleDelegate::CreateLambda([]()
 	{
 		FSapienDisplaySettings::Get() = FSapienDisplaySettings();
+		FSapienDisplaySettings::Get().ApplyAntiAliasing();
 		FSapienDisplaySettings::Get().Save();
 	}), true));
 
@@ -255,7 +256,12 @@ TSharedRef<SWidget> SSapienMenu::MakeSettings(const FSimpleDelegate& OnRenderDis
 	Level(LOCTEXT("Textures", "Textures"), &UGameUserSettings::GetTextureQuality, &UGameUserSettings::SetTextureQuality);
 	Level(LOCTEXT("Effects3", "Effects"), &UGameUserSettings::GetVisualEffectQuality, &UGameUserSettings::SetVisualEffectQuality);
 	Level(LOCTEXT("Foliage", "Foliage"), &UGameUserSettings::GetFoliageQuality, &UGameUserSettings::SetFoliageQuality);
-	Level(LOCTEXT("AA", "Anti-aliasing"), &UGameUserSettings::GetAntiAliasingQuality, &UGameUserSettings::SetAntiAliasingQuality);
+	const TAttribute<FText> Method = TAttribute<FText>::CreateLambda([]()
+	{
+		return FText::Format(LOCTEXT("AAMethod", "Anti-aliasing: {0}"), FText::FromString(FSapienDisplaySettings::Get().GetAntiAliasingName()));
+	});
+	Add(MakeButton(Method, FSimpleDelegate::CreateLambda([]() { FSapienDisplaySettings::Get().CycleAntiAliasing(); }), true));
+	Level(LOCTEXT("AA", "Anti-aliasing quality"), &UGameUserSettings::GetAntiAliasingQuality, &UGameUserSettings::SetAntiAliasingQuality);
 	Level(LOCTEXT("Post", "Post-processing"), &UGameUserSettings::GetPostProcessingQuality, &UGameUserSettings::SetPostProcessingQuality);
 
 	Heading(LOCTEXT("Sound", "SOUND"));
