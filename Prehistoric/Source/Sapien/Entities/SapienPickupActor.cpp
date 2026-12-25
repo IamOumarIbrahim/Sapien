@@ -24,11 +24,12 @@ ASapienPickupActor::ASapienPickupActor()
 
 	LabelText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelText"));
 	LabelText->SetupAttachment(RootComponent);
-	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 60.f));
+	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 42.f));
 	LabelText->SetHorizontalAlignment(EHTA_Center);
-	LabelText->SetWorldSize(22.f);
-	LabelText->SetTextRenderColor(FColor::White);
+	LabelText->SetWorldSize(9.f);
+	LabelText->SetTextRenderColor(FColor(225, 218, 200));
 	LabelText->SetText(FText::FromString(TEXT("Stick [E]")));
+	LabelText->LDMaxDrawDistance = 360.f;
 }
 
 void ASapienPickupActor::BeginPlay()

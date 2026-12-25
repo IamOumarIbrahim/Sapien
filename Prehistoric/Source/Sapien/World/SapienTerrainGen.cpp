@@ -181,11 +181,14 @@ namespace
 
 	float ShoreX(float y)
 	{
-		return 452.f + 13.f * std::sin(y * 0.019f + 0.4f) + 8.f * std::cos(y * 0.047f - 1.f)
-		     + 16.f * Fbm(y * 0.017f, 3.1f, 3, 641)
-		     + 44.f * std::exp(-((y - 128.f) * (y - 128.f)) / (30.f * 30.f))
-		     - 48.f * std::exp(-((y + 372.f) * (y + 372.f)) / (55.f * 55.f))
-		     + 30.f * std::exp(-((y - 545.f) * (y - 545.f)) / (26.f * 26.f));
+		return 445.f
+		     + 34.f * std::sin(y * 0.0068f + 0.5f)
+		     + 22.f * std::cos(y * 0.015f - 0.8f)
+		     + 14.f * std::sin(y * 0.031f + 1.1f)
+		     + 28.f * Fbm(y * 0.011f, 3.1f, 3, 641)
+		     + 46.f * std::exp(-((y - 128.f) * (y - 128.f)) / (36.f * 36.f))
+		     - 54.f * std::exp(-((y + 372.f) * (y + 372.f)) / (64.f * 64.f))
+		     + 38.f * std::exp(-((y - 545.f) * (y - 545.f)) / (34.f * 34.f));
 	}
 
 	constexpr float LakeX = -193.f, LakeY = 42.f, LakeWL = 17.f;
@@ -423,7 +426,8 @@ namespace
 			const float Out = std::hypot(ox, oy);
 			if (Out > 0.f)
 			{
-				const float Land = 1.f - Sm(360, 500, x + 40.f * Fbm(y * .008f, 2.f, 3, 971));
+				const float CoastEdge = ShoreX(y);
+				const float Land = 1.f - Sm(CoastEdge - 90.f, CoastEdge + 25.f, x + 30.f * Fbm(y * .008f, 2.f, 3, 971));
 				const float Amp = Mix(95.f, 22.f, Sm(-420, 150, x));
 				h += Sm(5, 260, Out) * Land * Amp * (0.15f + 0.85f * Ridged(x * .0042f, y * .0042f, 5, 972));
 				h = Mix(h, -12.f, Sm(0, 120, Out) * (1.f - Land));
@@ -533,8 +537,8 @@ namespace
 			if (Which == 1 && y < 200.f) break;
 		const RiverHit Rv = NearestRiver(x, y, Which);
 		const R& p = Rv.p;
-		// uneven banks: pools, narrows and point bars
-		const float d = Rv.d * (1.f + 0.20f * Fbm(x * .07f, y * .07f, 3, 921) + 0.32f * Fbm(x * .022f, y * .022f, 2, 924));
+		// uneven banks: natural pools, narrows and point bars
+		const float d = Rv.d * (1.f + 0.28f * Fbm(x * .06f, y * .06f, 3, 921) + 0.42f * Fbm(x * .018f, y * .018f, 2, 924));
 		if (x > (Which ? -505.f : -455.f) && d < p.hw + p.fp + 90.f)
 		{
 			const float Fade = Which ? Sm(-505, -480, x) * Sm(200, 240, y) : Sm(-455, -430, x);
@@ -607,9 +611,10 @@ namespace
 				const float n1 = Fbm(x * .045f, y * .045f, 4, 1001), n2 = Fbm(x * .016f, y * .016f, 4, 1002);
 				const float High = 1.f - Sm(-260, -130, x + 30 * n2);
 
-				v.Rock = Sm(30, 43, Slope + 8 * n1 - 4 * Cav);
+				v.Rock = Sm(25, 39, Slope + 9 * n1 - 4 * Cav);
 				v.Rock = std::max(v.Rock, High * Sm(27, 46, h + 14 * n2) * Sm(-0.25f, 0.35f, n1 + 0.3f * n2) * 0.85f);
-				v.Snow = Sm(50, 64, h + 9 * n2 + 5 * n1 + 4 * Cav) * (1 - Sm(40, 56, Slope - 5 * Cav)) * (1 - Sm(-330, -220, x));
+				const float SnowDrift = 13.f * n2 + 7.f * n1 + 6.f * Cav;
+				v.Snow = Sm(46, 68, h + SnowDrift) * (1 - Sm(36, 54, Slope - 6 * Cav + 6 * n1)) * (1 - Sm(-330, -210, x));
 
 				static const P3 Ice[] = { {-660,-44,0},{-575,-46,0},{-528,-50,0},{-488,-40,0},{-455,-29,0} };
 				float tmp; const float di = Poly(Ice, 5, x + 7.f * Fbm(x * .02f, y * .02f, 2, 441), y, tmp);

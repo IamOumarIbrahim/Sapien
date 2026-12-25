@@ -17,22 +17,22 @@ namespace
 	struct FCover { const TCHAR* Asset; const TCHAR* Mesh; EGround Ground; float Weight, ScaleMin, ScaleMax; };
 
 	const FCover Cover[] = {
-		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_mid_a_LOD0"),   EGround::Meadow, 3.f, 1.62f, 2.70f },
-		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_mid_b_LOD0"),   EGround::Meadow, 3.f, 1.62f, 2.70f },
-		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_large_a_LOD0"), EGround::Meadow, 2.f, 1.35f, 2.16f },
-		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_large_c_LOD0"), EGround::Meadow, 2.f, 1.35f, 2.16f },
-		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_tall_b_LOD0"),  EGround::Meadow, 1.f, 1.62f, 2.56f },
-		{ TEXT("grass_medium_02"), TEXT("grass_medium_02_b"),            EGround::Meadow, 2.f, 1.35f, 2.16f },
-		{ TEXT("flower_gazania"),  TEXT("flower_gazania_e_LOD0"),        EGround::Flowers, 1.f, 0.9f, 1.4f },
-		{ TEXT("flower_ursinia"),  TEXT("flower_ursinia_c_LOD0"),        EGround::Flowers, 1.f, 0.9f, 1.4f },
-		{ TEXT("dandelion_01"),    TEXT("dandelion_01_b_LOD0"),          EGround::Flowers, 1.f, 0.9f, 1.5f },
-		{ TEXT("weed_plant_02"),   TEXT("weed_plant_02_a_LOD0"),         EGround::Flowers, 2.f, 1.0f, 1.8f },
-		{ TEXT("nettle_plant"),    TEXT("nettle_plant_tall_a_LOD0"),     EGround::Forest, 2.f, 1.5f, 2.6f },
-		{ TEXT("nettle_plant"),    TEXT("nettle_plant_medium_a_LOD0"),   EGround::Forest, 2.f, 1.5f, 2.6f },
-		{ TEXT("shrub_03"),        TEXT("shrub_03_a"),                   EGround::Forest, 1.f, 0.8f, 1.4f },
-		{ TEXT("weed_plant_02"),   TEXT("weed_plant_02_c_LOD0"),         EGround::Forest, 2.f, 1.2f, 2.0f },
-		{ TEXT("grass_medium_02"), TEXT("grass_medium_02_a"),            EGround::Dry, 2.f, 1.22f, 2.29f },
-		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_tall_a_LOD0"),  EGround::Dry, 1.f, 1.22f, 2.03f },
+		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_mid_a_LOD0"),   EGround::Meadow, 3.2f, 2.00f, 3.25f },
+		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_mid_b_LOD0"),   EGround::Meadow, 3.2f, 2.00f, 3.25f },
+		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_large_a_LOD0"), EGround::Meadow, 2.8f, 1.75f, 2.90f },
+		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_large_c_LOD0"), EGround::Meadow, 2.8f, 1.75f, 2.90f },
+		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_tall_b_LOD0"),  EGround::Meadow, 1.3f, 1.85f, 2.95f },
+		{ TEXT("grass_medium_02"), TEXT("grass_medium_02_b"),            EGround::Meadow, 2.8f, 1.75f, 2.90f },
+		{ TEXT("flower_gazania"),  TEXT("flower_gazania_e_LOD0"),        EGround::Flowers, 1.f, 1.0f, 1.5f },
+		{ TEXT("flower_ursinia"),  TEXT("flower_ursinia_c_LOD0"),        EGround::Flowers, 1.f, 1.0f, 1.5f },
+		{ TEXT("dandelion_01"),    TEXT("dandelion_01_b_LOD0"),          EGround::Flowers, 1.f, 1.0f, 1.6f },
+		{ TEXT("weed_plant_02"),   TEXT("weed_plant_02_a_LOD0"),         EGround::Flowers, 2.f, 1.1f, 1.9f },
+		{ TEXT("nettle_plant"),    TEXT("nettle_plant_tall_a_LOD0"),     EGround::Forest, 2.f, 1.6f, 2.8f },
+		{ TEXT("nettle_plant"),    TEXT("nettle_plant_medium_a_LOD0"),   EGround::Forest, 2.f, 1.6f, 2.8f },
+		{ TEXT("shrub_03"),        TEXT("shrub_03_a"),                   EGround::Forest, 1.2f,0.9f, 1.6f },
+		{ TEXT("weed_plant_02"),   TEXT("weed_plant_02_c_LOD0"),         EGround::Forest, 2.f, 1.3f, 2.2f },
+		{ TEXT("grass_medium_02"), TEXT("grass_medium_02_a"),            EGround::Dry, 2.5f, 1.55f, 2.75f },
+		{ TEXT("grass_medium_01"), TEXT("grass_medium_01_tall_a_LOD0"),  EGround::Dry, 1.5f, 1.50f, 2.50f },
 		{ TEXT("namaqualand_stones_01"), TEXT("namaqualand_stones_01_b"), EGround::Stones, 1.f, 0.8f, 2.2f },
 		{ TEXT("stone_01"),        TEXT("stone_01_1k"),                  EGround::Stones, 1.f, 0.7f, 1.8f },
 		{ TEXT("rock_09"),         TEXT("rock_09_1k"),                   EGround::Stones, 1.f, 0.7f, 2.0f },
@@ -77,8 +77,8 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 		return 0;
 	};
 
-	// Jittered grid: one candidate per 0.48 m square.
-	constexpr int32 Side = 25;
+	// Jittered grid: one candidate per 0.55 m square (wider clumps fill seamlessly at lower overdraw).
+	constexpr int32 Side = 22;
 	const float Spacing = CellCm / Side;
 	for (int32 j = 0; j < Side; ++j)
 	{
@@ -115,11 +115,14 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 
 			const int32 k = Pick(Ground);
 			const float Scale = FMath::Lerp(Cover[k].ScaleMin, Cover[k].ScaleMax, Size);
+			const FVector ClumpScale = (Ground == EGround::Meadow || Ground == EGround::Dry)
+				? FVector(Scale * 1.22f, Scale * 1.22f, Scale * 0.90f)
+				: FVector(Scale);
 			// Sit on the same triangle the terrain mesh draws, slightly sunk so roots never float.
 			const float Hcm = 100.f * (fy > fx ? H00 + (H11 - H01) * fx + (H01 - H00) * fy : H00 + (H10 - H00) * fx + (H11 - H10) * fy);
 			const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector,
 				FVector(-(H10 - H00) / T::Step, -(H01 - H00) / T::Step, 1.f).GetSafeNormal());
-			Cell.PerMesh[k].Add(FTransform(Tilt * FQuat(FRotator(0.f, Yaw, 0.f)), FVector(X, Y, Hcm - 1.5f), FVector(Scale)));
+			Cell.PerMesh[k].Add(FTransform(Tilt * FQuat(FRotator(0.f, Yaw, 0.f)), FVector(X, Y, Hcm - 2.0f), ClumpScale));
 		}
 	}
 	return Cell;
@@ -158,7 +161,7 @@ void ASapienGroundCover::Tick(float DeltaSeconds)
 		TArray<FTransform> All;
 		for (const TPair<FIntPoint, FCell>& Pair : Cells) All.Append(Pair.Value.PerMesh[k]);
 		CoverLayers[k]->ClearInstances();
-		CoverLayers[k]->SetCullDistances(FMath::RoundToInt(Radius * 0.85f), FMath::RoundToInt(Radius));
+		CoverLayers[k]->SetCullDistances(FMath::RoundToInt(Radius * 0.65f), FMath::RoundToInt(Radius));
 		CoverLayers[k]->AddInstances(All, false, true);
 	}
 }

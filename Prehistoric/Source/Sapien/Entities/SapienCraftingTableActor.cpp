@@ -19,11 +19,12 @@ ASapienCraftingTableActor::ASapienCraftingTableActor()
 
 	LabelText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelText"));
 	LabelText->SetupAttachment(RootComponent);
-	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 115.f));
+	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 96.f));
 	LabelText->SetHorizontalAlignment(EHTA_Center);
-	LabelText->SetWorldSize(24.f);
-	LabelText->SetTextRenderColor(FColor::White);
+	LabelText->SetWorldSize(11.f);
+	LabelText->SetTextRenderColor(FColor(225, 218, 200));
 	LabelText->SetText(FText::FromString(TEXT("Crafting Table [E]")));
+	LabelText->LDMaxDrawDistance = 420.f;
 }
 
 void ASapienCraftingTableActor::BeginPlay()

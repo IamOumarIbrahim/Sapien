@@ -295,7 +295,7 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 		const bool bDry = V.Water <= T::NoWater && V.Ice < 0.2f;
 		switch (H)
 		{
-		case EHabitat::Outcrop:    return bDry && Slope > 36.f && Slope < 62.f && V.Rock > 0.6f && V.Snow < 0.5f;
+		case EHabitat::Outcrop:    return bDry && Slope > 34.f && Slope < 60.f && V.Rock > 0.6f && V.Snow < 0.15f;
 		case EHabitat::Talus:      return bDry && Slope > 18.f && Slope < 38.f && V.Rock > 0.25f && V.Snow < 0.6f;
 		case EHabitat::Conifer:    return bDry && Slope < 32.f && V.H < 40.f && V.Snow < 0.15f && V.Ash < 0.2f && V.Forest > 0.35f;
 		case EHabitat::Woodland:   return bDry && Slope < 26.f && V.Forest > 0.6f && V.Wet < 0.5f;
@@ -349,7 +349,12 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 			{
 				const float X = Rng.FRandRange(Sp.MinX, Sp.MaxX) * 100.f;
 				const float Y = Rng.FRandRange(-595.f, 595.f) * 100.f;
-				if (FMath::Abs(X) < 900.f && FMath::Abs(Y) < 900.f)
+				const float ClearR = Sp.bTreeVariety ? 1600.f : 900.f;
+				if (FMath::Abs(X) < ClearR && FMath::Abs(Y) < ClearR)
+				{
+					continue;
+				}
+				if (Sp.bTreeVariety && FVector2D(X - 1650.f, Y + 900.f).Size() < 320.f)
 				{
 					continue;
 				}
@@ -358,6 +363,15 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 				if (!Accepts(Sp.Habitat, SampleAt(X, Y), Slope))
 				{
 					continue;
+				}
+				if (Sp.Habitat == EHabitat::Outcrop)
+				{
+					// Cluster cliff outcrops into rocky crags instead of isolated pebbles.
+					const float Crag = FMath::PerlinNoise2D(FVector2D(X, Y) / 2600.f);
+					if (Crag < 0.08f)
+					{
+						continue;
+					}
 				}
 				if (Sp.bTreeVariety)
 				{
@@ -419,9 +433,9 @@ void ASapienBiomeWorld::BuildBiomeDressingAndTraces(USceneComponent* Root)
 			ISM->AddInstance(FTransform(Rot, FVector(X, Y, GetTerrainHeightAt(X, Y) - Sink), FVector(Scale)));
 		}
 	};
-	AddCurated(TEXT("Ribcage_0"), 1650.f, -900.f,  35.f, 1.0f,  6.f);
-	AddCurated(TEXT("Fossil_0"),  1950.f, -350.f,  70.f, 1.15f, 14.f);
-	AddCurated(TEXT("Nest_0"),    1250.f,-1250.f,  15.f, 1.05f,  5.f);
+	AddCurated(TEXT("Ribcage_0"), 1650.f, -900.f,  35.f, 1.0f, 14.f);
+	AddCurated(TEXT("Fossil_0"),  1950.f, -350.f,  70.f, 1.15f, 14.5f);
+	AddCurated(TEXT("Nest_0"),    1250.f,-1250.f,  15.f, 1.05f,  9.f);
 }
 
 namespace
@@ -573,7 +587,7 @@ void ASapienBiomeWorld::BeginPlay()
 	for (UInstancedStaticMeshComponent* ISM : Scatter)
 	{
 		const FString Name = ISM->GetName();
-		const float Radius = Name.StartsWith(TEXT("Nest_")) ? 75.f : Name.StartsWith(TEXT("Fossil_")) ? 110.f : Name.StartsWith(TEXT("Ribcage_")) ? 220.f : 0.f;
+		const float Radius = Name.StartsWith(TEXT("Nest_")) ? 42.f : Name.StartsWith(TEXT("Fossil_")) ? 78.f : Name.StartsWith(TEXT("Ribcage_")) ? 145.f : 0.f;
 		for (int32 i = 0; Radius > 0.f && i < ISM->GetInstanceCount(); ++i)
 		{
 			FTransform At;

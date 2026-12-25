@@ -44,11 +44,12 @@ ASapienCampfireActor::ASapienCampfireActor()
 
 	LabelText = CreateDefaultSubobject<UTextRenderComponent>(TEXT("LabelText"));
 	LabelText->SetupAttachment(RootComponent);
-	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 100.f));
+	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 82.f));
 	LabelText->SetHorizontalAlignment(EHTA_Center);
-	LabelText->SetWorldSize(24.f);
-	LabelText->SetTextRenderColor(FColor::Orange);
-	LabelText->SetText(FText::FromString(TEXT("Fire")));
+	LabelText->SetWorldSize(10.f);
+	LabelText->SetTextRenderColor(FColor(230, 175, 110));
+	LabelText->SetText(FText::FromString(TEXT("Campfire")));
+	LabelText->LDMaxDrawDistance = 420.f;
 }
 
 void ASapienCampfireActor::BeginPlay()
