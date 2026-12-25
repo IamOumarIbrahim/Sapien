@@ -155,8 +155,10 @@ void SpawnSapienWildlife(UWorld& World)
 			}
 		}
 	};
-	Near(E::Deer, 45.f, 18.f, 5, 8.f);
-	Near(E::Hare, 16.f, 14.f, 2, 4.f);
+	Near(E::Deer, 45.f, 18.f, 6, 8.f);
+	Near(E::Deer, -18.f, 36.f, 4, 8.f);
+	Near(E::Hare, 16.f, 14.f, 3, 5.f);
+	Near(E::Goose, 56.f, 314.f, 5, 9.f);
 	Near(E::Dog, -5.f, 3.f, 1, 0.5f);
 	Near(E::FliesAndMaggots, 16.5f, -9.f, 1, 0.f);
 	UE_LOG(LogTemp, Display, TEXT("Wildlife: %d creatures spawned"), Count);
