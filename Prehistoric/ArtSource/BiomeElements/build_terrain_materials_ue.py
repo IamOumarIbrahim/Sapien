@@ -112,9 +112,13 @@ SamplerState S = View.MaterialTextureBilinearWrapedSampler;
 
     color = WEIGHTS + helpers + """
 #define ALB(t) lerp(FT::Tri(t, S, pn, bl).rgb, FT::Tri(t, S, pf, bl).rgb, 0.45)
-float3 c = ALB(GrassDiff) * float3(0.78, 0.96, 0.62);
-if (wFloor > 0.01) c = lerp(c, ALB(FloorDiff) * float3(0.80, 0.90, 0.68), wFloor);
-if (wSand > 0.01) c = lerp(c, ALB(SandDiff) * float3(1.12, 1.02, 0.86), wSand);
+#define MUTE(v, k) lerp(dot(v, float3(0.3, 0.59, 0.11)).xxx, v, k)
+// meadow drifts between greener and drier over tens of metres instead of one mustard tone
+float dry = smoothstep(0.48, 0.76, Texture2DSample(NoiseTex, S, wp/61.0).r);
+float3 c = MUTE(ALB(GrassDiff), 0.80) * lerp(float3(0.58, 0.90, 0.60), float3(0.80, 0.88, 0.74), dry);
+// leaf litter: earthy brown, mottled with grass showing through
+if (wFloor > 0.01) c = lerp(c, MUTE(ALB(FloorDiff), 0.42) * float3(0.56, 0.58, 0.52), wFloor * lerp(0.35, 0.85, nB));
+if (wSand > 0.01) c = lerp(c, MUTE(ALB(SandDiff), 0.85) * float3(1.02, 0.98, 0.90), wSand);
 if (wAsh > 0.01) c = lerp(c, ALB(AshDiff) * float3(0.55, 0.52, 0.52), wAsh);
 if (wRock > 0.01) {
   float3 r = ALB(RockDiff);
@@ -129,6 +133,9 @@ if (wIce > 0.01) {
   float3 ice = lerp(float3(0.48, 0.63, 0.70), float3(0.80, 0.85, 0.87), nA);
   c = lerp(c, lerp(ice, float3(0.07, 0.19, 0.27), crev), wIce);
 }
+// a third, very large rotated tap breaks the visible tile grid from a distance
+float far = dot(Texture2DSample(GrassDiff, S, float2(wp.x*0.8 - wp.y*0.6, wp.x*0.6 + wp.y*0.8)/47.0).rgb, float3(0.3, 0.59, 0.11));
+c *= lerp(0.86, 1.14, saturate(far*4.0));
 float macro = Texture2DSample(NoiseTex, S, wp/137.0).g;
 c *= lerp(0.80, 1.18, saturate((macro - 0.25)*2.0));
 c *= lerp(1.0, 0.45, wWet * (1.0 - wSnow));
