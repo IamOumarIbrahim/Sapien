@@ -67,7 +67,7 @@ int32 SSapienCaption::OnPaint(const FPaintArgs&, const FGeometry& Geometry, cons
 	{
 		const float Alpha = FMath::Clamp(float(FSlateApplication::Get().GetCurrentTime() - Since) / 0.35f, 0.f, 1.f);
 		const FSlateFontInfo Font = Vollkorn(FMath::RoundToInt(17.f * Scale));
-		const float Space = Measure->Measure(TEXT("n"), Font).X * 0.55f;
+		const float Space = Measure->Measure(TEXT("n"), Font).X * 0.85f;
 		const float LineHeight = Measure->Measure(TEXT("Ag"), Font).Y * 1.1f;
 		float Y = Size.Y * 0.075f;
 		for (int32 First = 0; First < Words.Num();)
