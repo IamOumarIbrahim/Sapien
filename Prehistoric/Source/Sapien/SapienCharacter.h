@@ -141,6 +141,8 @@ public:
 	bool TryEatOrDrink();
 	/** First-person eating and drinking, and the spear jab. */
 	UPROPERTY() TObjectPtr<class USapienConsumeComponent> Consume;
+	/** First-person arms: held items, attacks, crafting, butchery and body motion. */
+	UPROPERTY() TObjectPtr<class USapienFirstPersonRigComponent> FPRig;
 	float OxygenRegenDelayRemaining = 0.f;
 
 	UFUNCTION(BlueprintCallable, Category = "Survival")

@@ -3,6 +3,7 @@
 
 #include "SapienCharacter.h"
 #include "SapienConsumeComponent.h"
+#include "SapienFirstPersonRigComponent.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Entities/SapienPickupActor.h"
 #include "Entities/SapienCraftingTableActor.h"
@@ -25,6 +26,7 @@ ASapienCharacter::ASapienCharacter()
 {
 	Handle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("GrabHandle"));
 	Consume = CreateDefaultSubobject<USapienConsumeComponent>(TEXT("Consume"));
+	FPRig = CreateDefaultSubobject<USapienFirstPersonRigComponent>(TEXT("FirstPersonRig"));
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
 	
@@ -603,7 +605,7 @@ void ASapienCharacter::InteractPressed()
 		}
 	}
 
-	if (TryEatOrDrink())
+	if (FPRig->TryInteract() || TryEatOrDrink())
 	{
 		return;
 	}
@@ -650,11 +652,11 @@ void ASapienCharacter::InteractPressed()
 
 void ASapienCharacter::PerformAttack()
 {
-	if (!Consume->IsBusy() && StaminaBar >= 10.f && IsHolding(TEXT("Flint Spear"))) Consume->Thrust();
-	if (Consume->IsBusy() || StaminaBar < 10.f)
+	if (Consume->IsBusy() || FPRig->IsBusy() || StaminaBar < 10.f)
 	{
 		return;
 	}
+	FPRig->Attack(false);
 	ConsumeFoodForAttack();
 	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.6f);
 	if (UWorld* World = GetWorld())
@@ -684,11 +686,11 @@ void ASapienCharacter::PerformAttack()
 
 void ASapienCharacter::PerformHeavyAttack()
 {
-	if (!Consume->IsBusy() && StaminaBar >= 25.f && IsHolding(TEXT("Flint Spear"))) Consume->Thrust();
-	if (Consume->IsBusy() || StaminaBar < 25.f)
+	if (Consume->IsBusy() || FPRig->IsBusy() || StaminaBar < 25.f)
 	{
 		return;
 	}
+	FPRig->Attack(true);
 	ConsumeFoodForAttack();
 	ConsumeStamina(15.f); // ConsumeFoodForAttack already takes 10, +15 = 25 total
 	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.9f);
@@ -726,6 +728,11 @@ bool ASapienCharacter::IsHolding(const TCHAR* Item) const
 
 void ASapienCharacter::UpdateHeldItem()
 {
+	if (FPRig->Owns())   // the arm rig holds everything in its hands
+	{
+		HeldMesh->SetVisibility(false);
+		return;
+	}
 	const bool bSpear = IsHolding(TEXT("Flint Spear"));
 	if (bSpear && !HeldMesh->GetStaticMesh())
 	{
@@ -745,6 +752,10 @@ void ASapienCharacter::UpdateHeldItem()
 
 void ASapienCharacter::CraftByHand()
 {
+	if (FPRig->BeginCraft())   // knap and bind first; the rig calls back here when the work is done
+	{
+		return;
+	}
 	auto Find = [this](const TCHAR* Item) { return InventoryItems.IndexOfByKey(FString(Item)); };
 	auto CountOf = [this](const TCHAR* Item) { int32 N = 0; for (const FString& Held : InventoryItems) N += Held == Item; return N; };
 	if (Find(TEXT("Flint")) == INDEX_NONE || CountOf(TEXT("Stick")) < 1)
