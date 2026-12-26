@@ -460,7 +460,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	{
 		const float NightStars = 1.f - FMath::SmoothStep(-0.22f, -0.01f, SunElev);
 		const float EclipseStars = bSolarEclipse ? 0.45f : 0.f;
-		const float MoonWash = FMath::Lerp(1.0f, 0.36f, IllumFrac * FMath::Clamp(MoonElev * 3.5f, 0.f, 1.f));
+		const float MoonWash = FMath::Lerp(1.0f, 0.12f, IllumFrac * FMath::Clamp(MoonElev * 3.5f, 0.f, 1.f));
 		const float WeatherVis = FMath::Lerp(1.f, 0.04f, FMath::SmoothStep(0.05f, 0.85f, Clock.Overcast)) * (Clock.Weather == EWeatherType::Foggy ? 0.3f : 1.f);
 		StarMID->SetScalarParameterValue(TEXT("StarIntensity"), FMath::Max(NightStars * MoonWash, EclipseStars) * WeatherVis * 1.48f);
 
@@ -499,7 +499,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 			else
 			{
 				const float MoonUp = FMath::SmoothStep(-0.04f, 0.16f, MoonElev);
-				const float NightSkyInt = bLunarEclipse ? 0.32f : (0.20f + 0.70f * IllumFrac * MoonUp + 0.45f * TwilightFactor);
+				const float NightSkyInt = bLunarEclipse ? 0.32f : (0.09f + 0.81f * IllumFrac * MoonUp + 0.45f * TwilightFactor);
 				const float DaySkyInt = FMath::Lerp(1.6f, 2.5f, GoldenFactor); // more sky fill: gentler shadows
 				SLC->SetIntensity(FMath::Lerp(FMath::Lerp(NightSkyInt, DaySkyInt, DayFactor), 0.42f, SolarCover));
 				const FLinearColor NightSkyCol = bLunarEclipse ? FLinearColor(0.55f, 0.24f, 0.18f)
@@ -522,7 +522,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		}
 		else
 		{
-			const float NightBias = bLunarEclipse ? 0.9f : FMath::Lerp(0.35f, 1.15f, IllumFrac * FMath::SmoothStep(-0.04f, 0.16f, MoonElev)); // a moonless night stays dark
+			const float NightBias = bLunarEclipse ? 0.9f : FMath::Lerp(-0.5f, 1.15f, IllumFrac * FMath::SmoothStep(-0.04f, 0.16f, MoonElev)); // a moonless night stays dark
 			const float DayBias = FMath::Lerp(0.15f, 0.9f, GoldenFactor);
 			TargetBias = FMath::Lerp(FMath::Lerp(NightBias, DayBias, DayFactor), 0.30f, SolarCover);
 		}

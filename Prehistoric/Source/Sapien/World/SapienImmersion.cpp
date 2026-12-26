@@ -577,8 +577,8 @@ void ASapienImmersion::Press(const FPrint& Print)
 
 void ASapienImmersion::Walk(float DeltaSeconds, float SnowNow, ASapienBiomeWorld& Land, ASapienCharacter* Player)
 {
-	float Wet = 0.f, Cover = 0.f, Rain = 0.f;
-	if (TActorIterator<ASapienWeatherFX> It{ GetWorld() }) { Wet = It->GetWetness(); Cover = It->GetSnowCover(); Rain = It->GetRain(); }
+	float Wet = 0.f, SnowCover = 0.f, Rain = 0.f;
+	if (TActorIterator<ASapienWeatherFX> It{ GetWorld() }) { Wet = It->GetWetness(); SnowCover = It->GetSnowCover(); Rain = It->GetRain(); }
 	// only snow, mud and wet sand hold a print
 	auto Soft_ = [&](const FVector& At)
 	{
@@ -587,7 +587,7 @@ void ASapienImmersion::Walk(float DeltaSeconds, float SnowNow, ASapienBiomeWorld
 		const int32 J = FMath::Clamp(FMath::RoundToInt((At.Y * 0.01f - T::Y0) / T::Step), 0, T::NY - 1);
 		const T::Vertex& V = T::Get().Inner.At(I, J);
 		if (V.Rock > 0.5f || V.Ice > 0.5f) return false;
-		return V.Snow > 0.3f || Cover > 0.25f || V.Wet > 0.4f || Wet > 0.35f;
+		return V.Snow > 0.3f || SnowCover > 0.25f || V.Wet > 0.4f || Wet > 0.35f;
 	};
 	auto Step = [&](AActor* Who, float Stride, float Side, float PrintLen, float Width, EPrint Shape)
 	{
@@ -608,25 +608,25 @@ void ASapienImmersion::Walk(float DeltaSeconds, float SnowNow, ASapienBiomeWorld
 		const FVector At = It->GetActorLocation();
 		if (!It->IsAlive() || FVector2D::DistSquared(FVector2D(At), Centre) > FMath::Square(3500.f)) continue;
 		if (At.Z - Land.GetTerrainHeightAt(At.X, At.Y) > 60.f) continue; // on the wing
-		using E = ESapienEntityType;
+		using ET = ESapienEntityType;
 		switch (It->GetType())
 		{ //                        stride side length width
-		case E::Deer:          Step(*It, 55.f, 11.f, 12.f, 10.f, EPrint::Hoof); break;
-		case E::Ibex:          Step(*It, 48.f, 10.f, 11.f, 10.f, EPrint::Hoof); break;
-		case E::Boar:          Step(*It, 42.f, 12.f, 12.f, 11.f, EPrint::Hoof); break;
-		case E::Dog:           Step(*It, 45.f, 9.f, 11.f, 10.f, EPrint::Claw); break;
-		case E::Wolf:          Step(*It, 60.f, 11.f, 15.f, 13.f, EPrint::Claw); break;
-		case E::CaveHyena:     Step(*It, 58.f, 13.f, 15.f, 14.f, EPrint::Claw); break;
-		case E::CaveBear:      Step(*It, 75.f, 24.f, 34.f, 24.f, EPrint::Claw); break;
-		case E::CaveLion:
-		case E::SabertoothCat: Step(*It, 75.f, 16.f, 20.f, 20.f, EPrint::Paw); break;
-		case E::WoollyMammoth: Step(*It, 130.f, 48.f, 48.f, 46.f, EPrint::Round); break;
-		case E::Hare:          Step(*It, 40.f, 6.f, 12.f, 6.f, EPrint::Paw); break;
-		case E::Porcupine:     Step(*It, 25.f, 7.f, 9.f, 8.f, EPrint::Claw); break;
-		case E::Crocodile:     Step(*It, 45.f, 26.f, 20.f, 16.f, EPrint::Claw); break;
-		case E::Turtle:        Step(*It, 18.f, 14.f, 9.f, 9.f, EPrint::Round); break;
-		case E::Goose:         Step(*It, 26.f, 7.f, 11.f, 10.f, EPrint::Bird); break;
-		case E::Crow:          Step(*It, 18.f, 5.f, 9.f, 8.f, EPrint::Bird); break;
+		case ET::Deer:          Step(*It, 55.f, 11.f, 12.f, 10.f, EPrint::Hoof); break;
+		case ET::Ibex:          Step(*It, 48.f, 10.f, 11.f, 10.f, EPrint::Hoof); break;
+		case ET::Boar:          Step(*It, 42.f, 12.f, 12.f, 11.f, EPrint::Hoof); break;
+		case ET::Dog:           Step(*It, 45.f, 9.f, 11.f, 10.f, EPrint::Claw); break;
+		case ET::Wolf:          Step(*It, 60.f, 11.f, 15.f, 13.f, EPrint::Claw); break;
+		case ET::CaveHyena:     Step(*It, 58.f, 13.f, 15.f, 14.f, EPrint::Claw); break;
+		case ET::CaveBear:      Step(*It, 75.f, 24.f, 34.f, 24.f, EPrint::Claw); break;
+		case ET::CaveLion:
+		case ET::SabertoothCat: Step(*It, 75.f, 16.f, 20.f, 20.f, EPrint::Paw); break;
+		case ET::WoollyMammoth: Step(*It, 130.f, 48.f, 48.f, 46.f, EPrint::Round); break;
+		case ET::Hare:          Step(*It, 40.f, 6.f, 12.f, 6.f, EPrint::Paw); break;
+		case ET::Porcupine:     Step(*It, 25.f, 7.f, 9.f, 8.f, EPrint::Claw); break;
+		case ET::Crocodile:     Step(*It, 45.f, 26.f, 20.f, 16.f, EPrint::Claw); break;
+		case ET::Turtle:        Step(*It, 18.f, 14.f, 9.f, 9.f, EPrint::Round); break;
+		case ET::Goose:         Step(*It, 26.f, 7.f, 11.f, 10.f, EPrint::Bird); break;
+		case ET::Crow:          Step(*It, 18.f, 5.f, 9.f, 8.f, EPrint::Bird); break;
 		default: break;
 		}
 	}
