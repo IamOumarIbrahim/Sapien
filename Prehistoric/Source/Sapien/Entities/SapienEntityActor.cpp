@@ -3,6 +3,7 @@
 #include "ProceduralMeshComponent.h"
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienTerrainGen.h"
+#include "Lab/SapienModelLab.h"
 #include "SapienCharacter.h"
 #include "Animation/AnimSequence.h"
 #include "Components/BoxComponent.h"
@@ -116,6 +117,12 @@ namespace
 		const int32 I = FMath::FloorToInt(u), J = FMath::FloorToInt(v);
 		const float Fx = u - I, Fy = v - J;
 		FGround Out;
+		if (SapienLab::bActive)
+		{
+			static const T::Vertex Flat = []() { T::Vertex V{}; V.Water = T::NoWater; return V; }();
+			Out.V = &Flat;
+			return Out;
+		}
 		Out.Z = 100.f * FMath::Lerp(FMath::Lerp(G.At(I, J).H, G.At(I + 1, J).H, Fx),
 			FMath::Lerp(G.At(I, J + 1).H, G.At(I + 1, J + 1).H, Fx), Fy);
 		Out.V = &G.At(FMath::RoundToInt(u), FMath::RoundToInt(v));
