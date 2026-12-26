@@ -1,4 +1,6 @@
 #include "Entities/SapienCampfireActor.h"
+#include "Entities/SapienItems.h"
+#include "World/SapienClockSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "World/SapienBiomeWorld.h"
 #include "EngineUtils.h"
@@ -10,7 +12,8 @@
 
 ASapienCampfireActor::ASapienCampfireActor()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickInterval = 0.1f;
 
 	FireMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("FireMesh"));
 	RootComponent = FireMesh;
@@ -61,6 +64,13 @@ ASapienCampfireActor::ASapienCampfireActor()
 		}
 	}
 
+	// Two forked posts and a spit pole over the flames.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Rack(TEXT("/Game/Items/CookRack/SM_Item_CookRack.SM_Item_CookRack"));
+	UStaticMeshComponent* Spit = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Spit"));
+	Spit->SetupAttachment(FireMesh);
+	Spit->SetStaticMesh(Rack.Object);
+	Spit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	UPointLightComponent* Glow = CreateDefaultSubobject<UPointLightComponent>(TEXT("Glow"));
 	Glow->SetupAttachment(FireMesh);
 	Glow->SetRelativeLocation(FVector(0.f, 0.f, 62.f));
@@ -79,7 +89,7 @@ ASapienCampfireActor::ASapienCampfireActor()
 	LabelText->SetWorldSize(10.f);
 	LabelText->SetTextRenderColor(FColor(230, 175, 110));
 	LabelText->SetText(FText::FromString(TEXT("Campfire")));
-	LabelText->LDMaxDrawDistance = 420.f;
+	LabelText->SetVisibility(false);   // the look-at prompt names the fire; world text reads mirrored from behind
 }
 
 void ASapienCampfireActor::BeginPlay()
@@ -90,5 +100,82 @@ void ASapienCampfireActor::BeginPlay()
 		FVector At = GetActorLocation();
 		At.Z = Terrain->GetTerrainHeightAt(At.X, At.Y);
 		SetActorLocation(At);
+	}
+}
+
+void ASapienCampfireActor::Show(FSapienRoast& Roast) const
+{
+	const FString Name = SapienItems::MeatName(SapienItems::DonenessAt(Roast.Progress), Roast.Species);
+	SapienItems::Dress(Roast.Mesh.Get(), Name);
+}
+
+bool ASapienCampfireActor::PlaceMeat(const FString& Item)
+{
+	ESapienDoneness Done;
+	FString Species;
+	if (Roasts.Num() >= SpitPlaces || !SapienItems::ParseMeat(Item, Done, Species) || Done > ESapienDoneness::Seared) return false;
+	UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+	Piece->SetupAttachment(RootComponent);
+	Piece->SetStaticMesh(SapienItems::Mesh(Item));
+	Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Piece->RegisterComponent();
+	// Free places along the pole, which runs along Y at SpitHeight.
+	const float Places[] = { -30.f, -10.f, 10.f, 30.f };
+	for (const float Y : Places)
+	{
+		if (!Roasts.ContainsByPredicate([Y](const FSapienRoast& R) { return R.Mesh.IsValid() && FMath::IsNearlyEqual(R.Mesh->GetRelativeLocation().Y, Y); }))
+		{
+			Piece->SetRelativeLocation(FVector(0.f, Y, 72.f));
+			break;
+		}
+	}
+	FSapienRoast& Roast = Roasts.Add_GetRef({ Species, Done == ESapienDoneness::Seared ? 0.5f : 0.f, Piece });
+	Show(Roast);
+	return true;
+}
+
+FString ASapienCampfireActor::TakeMeat()
+{
+	int32 Best = INDEX_NONE;
+	for (int32 i = 0; i < Roasts.Num(); ++i)
+	{
+		// Cooked pieces first, before they burn; otherwise the one furthest along.
+		auto Score = [this](int32 n) { return Roasts[n].Progress + (SapienItems::DonenessAt(Roasts[n].Progress) == ESapienDoneness::Cooked ? 100.f : 0.f); };
+		if (Best == INDEX_NONE || Score(i) > Score(Best)) Best = i;
+	}
+	if (Best == INDEX_NONE) return FString();
+	const FString Name = SapienItems::MeatName(SapienItems::DonenessAt(Roasts[Best].Progress), Roasts[Best].Species);
+	if (Roasts[Best].Mesh.IsValid()) Roasts[Best].Mesh->DestroyComponent();
+	Roasts.RemoveAt(Best);
+	return Name;
+}
+
+FString ASapienCampfireActor::Describe() const
+{
+	FString Out;
+	for (const FSapienRoast& R : Roasts)
+	{
+		const ESapienDoneness Done = SapienItems::DonenessAt(R.Progress);
+		Out += FString::Printf(TEXT("%s: %s"), *R.Species, SapienItems::DonenessName(Done));
+		if (R.Progress < 1.f) Out += FString::Printf(TEXT(", %d%% cooked"), FMath::FloorToInt(R.Progress * 100.f));
+		else if (Done == ESapienDoneness::Cooked) Out += FString::Printf(TEXT(", burns in %d s"), FMath::CeilToInt((1.75f - R.Progress) * SapienItems::CookSeconds(R.Species)));
+		Out += TEXT("\n");
+	}
+	return Out.TrimEnd();
+}
+
+void ASapienCampfireActor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	// Cooking follows the world clock, so it keeps pace with the day and with skipped time.
+	const USapienClockSubsystem* Sub = GetWorld()->GetSubsystem<USapienClockSubsystem>();
+	const double Now = Sub ? Sub->Clock.Elapsed : GetWorld()->GetTimeSeconds();
+	const float Passed = LastElapsed < 0.0 ? 0.f : FMath::Max(0.f, static_cast<float>(Now - LastElapsed));
+	LastElapsed = Now;
+	for (FSapienRoast& R : Roasts)
+	{
+		const ESapienDoneness Was = SapienItems::DonenessAt(R.Progress);
+		R.Progress += Passed / SapienItems::CookSeconds(R.Species);
+		if (SapienItems::DonenessAt(R.Progress) != Was) Show(R);
 	}
 }

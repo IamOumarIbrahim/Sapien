@@ -1,5 +1,7 @@
 #include "UI/SSapienMenu.h"
+#include "UI/SapienUIStyle.h"
 #include "World/SapienBiomeWorld.h"
+#include "World/SapienClock.h"
 #include "Audio/SapienAudioSubsystem.h"
 #include "Widgets/Input/SSlider.h"
 #include "UI/SapienDisplaySettings.h"
@@ -70,7 +72,7 @@ void SSapienMenu::Construct(const FArguments& InArgs)
 			SNew(SWidgetSwitcher)
 			.WidgetIndex_Lambda([this]() { return bSettings ? 1 : 0; })
 			+ SWidgetSwitcher::Slot()[ SNew(SBox).WidthOverride(360.f)[ Column ] ]
-			+ SWidgetSwitcher::Slot()[ SNew(SBox).WidthOverride(520.f).MaxDesiredHeight(780.f)[ MakeSettings(InArgs._OnRenderDistance) ] ]
+			+ SWidgetSwitcher::Slot()[ SNew(SBox).WidthOverride(560.f).MaxDesiredHeight(780.f)[ SapienUI::Panel(MakeSettings(InArgs._OnRenderDistance), FMargin(18.f)) ] ]
 		]
 	];
 }
@@ -170,6 +172,16 @@ TSharedRef<SWidget> SSapienMenu::MakeSettings(const FSimpleDelegate& OnRenderDis
 			[Value]() { return FSapienDisplaySettings::Get().*Value; },
 			[Value](float V) { FSapienDisplaySettings::Get().*Value = V; FSapienDisplaySettings::Get().Save(); }, Show));
 	};
+	Heading(LOCTEXT("Controls", "CONTROLS"));
+	Add(MakeSlider(LOCTEXT("Mouse", "Mouse sensitivity"), 0.1f, 3.f, 0.05f,
+		[]() { return FSapienDisplaySettings::Get().MouseSensitivity; },
+		[](float V) { FSapienDisplaySettings::Get().MouseSensitivity = V; FSapienDisplaySettings::Get().Save(); },
+		[](float V) { return FText::FromString(FString::Printf(TEXT("%.2fx"), V)); }));
+	Add(MakeButton(LOCTEXT("ResetMouse", "Reset mouse sensitivity (1.00x)"), FSimpleDelegate::CreateLambda([]()
+	{
+		FSapienDisplaySettings::Get().MouseSensitivity = 1.f;
+		FSapienDisplaySettings::Get().Save();
+	}), true));
 	Heading(LOCTEXT("Picture", "PICTURE"));
 	Display(LOCTEXT("Glare", "Glare"), &FSapienDisplaySettings::Glare, 0.f, 2.f, 0.1f, Percent);
 	Display(LOCTEXT("Bloom", "Bloom"), &FSapienDisplaySettings::Bloom, 0.f, 2.f, 0.1f, Percent);
@@ -194,7 +206,9 @@ TSharedRef<SWidget> SSapienMenu::MakeSettings(const FSimpleDelegate& OnRenderDis
 	}), true));
 	Add(MakeButton(LOCTEXT("ResetPicture", "Reset picture to defaults"), FSimpleDelegate::CreateLambda([]()
 	{
+		const float Mouse = FSapienDisplaySettings::Get().MouseSensitivity;
 		FSapienDisplaySettings::Get() = FSapienDisplaySettings();
+		FSapienDisplaySettings::Get().MouseSensitivity = Mouse;
 		FSapienDisplaySettings::Get().ApplyAntiAliasing();
 		FSapienDisplaySettings::Get().Save();
 	}), true));
@@ -295,6 +309,46 @@ FReply SSapienMenu::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 		return FReply::Handled();
 	}
 	return SCompoundWidget::OnKeyDown(Geometry, Event);
+}
+
+void SSapienDeathScreen::Construct(const FArguments& InArgs)
+{
+	ButtonStyle = FButtonStyle()
+		.SetNormal(FSlateRoundedBoxBrush(SapienUI::Charcoal, 3.f, SapienUI::Edge, 1.f))
+		.SetHovered(FSlateRoundedBoxBrush(SapienUI::Charcoal, 3.f, SapienUI::Ochre, 2.f))
+		.SetPressed(FSlateRoundedBoxBrush(SapienUI::Soot, 3.f, SapienUI::Ochre, 2.f));
+	auto Button = [this](const FText& Label, FSimpleDelegate Action, TSharedPtr<SWidget>* Out)
+	{
+		TSharedRef<SButton> B = SNew(SButton).ButtonStyle(&ButtonStyle).HAlign(HAlign_Center).ContentPadding(FMargin(20.f, 12.f))
+			.OnClicked_Lambda([Action]() { Action.ExecuteIfBound(); return FReply::Handled(); })
+			[ SapienUI::Text(Label, 16) ];
+		if (Out) *Out = B;
+		return SNew(SBox).WidthOverride(320.f).Padding(FMargin(0.f, 5.f))[ B ];
+	};
+	const int32 Seconds = FMath::FloorToInt(InArgs._SurvivedSeconds);
+	const FString Lived = FString::Printf(TEXT("%d min %02d s  (%.1f days)"), Seconds / 60, Seconds % 60,
+		InArgs._SurvivedSeconds / FSapienClock::DaySeconds);
+	auto Row = [](const FText& Label, const FString& Value)
+	{
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ SapienUI::Text(Label, 12, false, SapienUI::Ash) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 2.f, 0.f, 16.f)[ SapienUI::Text(FText::FromString(Value), 22, true) ];
+	};
+	ChildSlot
+	[
+		SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(0.004f, 0.002f, 0.002f, 0.94f))
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 0.f, 0.f, 30.f)
+			[ SapienUI::Text(LOCTEXT("Dead", "You died"), 54, true, FLinearColor(0.75f, 0.10f, 0.06f)) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Row(LOCTEXT("Cause", "Cause of death"), InArgs._Cause) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Row(LOCTEXT("Lived", "Survived"), Lived) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 16.f, 0.f, 0.f)[ Button(LOCTEXT("NewGame2", "New Game"), InArgs._OnNewGame, &NewGameButton) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Button(LOCTEXT("MainMenu", "Main Menu"), InArgs._OnMainMenu, nullptr) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Button(LOCTEXT("Quit2", "Quit"), InArgs._OnQuit, nullptr) ]
+		]
+	];
 }
 
 #undef LOCTEXT_NAMESPACE

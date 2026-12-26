@@ -13,7 +13,11 @@ public:
 
 	void Construct(const FArguments& InArgs, ASapienCharacter* InCharacter);
 
+	/** Permadeath: puts up the end screen. */
+	void ShowDeathScreen(const FString& CauseOfDeath);
+
 private:
 	TWeakObjectPtr<ASapienCharacter> Character;
-	TSharedRef<SWidget> MakeBar(TFunction<TOptional<float>()> PercentFn, TFunction<FText()> TextFn, FLinearColor Color);
+	TSharedRef<SWidget> MakeBar(const TCHAR* Label, TFunction<float(const ASapienCharacter&)> Value, TFunction<float(const ASapienCharacter&)> Max, FLinearColor Color);
+	TSharedRef<SWidget> MakeCrafting();
 };

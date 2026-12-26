@@ -1,4 +1,5 @@
 #include "Entities/SapienPickupActor.h"
+#include "Entities/SapienItems.h"
 #include "Components/StaticMeshComponent.h"
 #include "World/SapienBiomeWorld.h"
 #include "World/SapienProps.h"
@@ -114,52 +115,14 @@ void ASapienPickupActor::SetItem(const FString& Name)
 {
 	ItemName = Name;
 	LabelText->SetText(FText::FromString(Name + TEXT(" [E]")));
-	if (Name == TEXT("Stick"))
-	{
-		return;
-	}
-	// Modelled items are true scale with their origin on the ground.
-	if (Name == TEXT("Flint"))
-	{
-		SphereMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Items/Flint/SM_Item_Flint.SM_Item_Flint")));
-		SphereMesh->SetWorldScale3D(FVector::OneVector);
-		LabelText->SetRelativeLocation(FVector(0.f, 0.f, 25.f));
-		Settle();
-		return;
-	}
-	if (Name == TEXT("Berries"))
-	{
-		SphereMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Items/BerryBush/SM_Item_BerryBush.SM_Item_BerryBush")));
-		SphereMesh->SetWorldScale3D(FVector::OneVector);
-		LabelText->SetRelativeLocation(FVector(0.f, 0.f, 55.f));
-		Settle();
-		return;
-	}
-	if (Name == TEXT("Fresh Water"))
-	{
-		SphereMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Items/Spring/SM_Item_Spring.SM_Item_Spring")));
-		SphereMesh->SetWorldScale3D(FVector::OneVector);
-		LabelText->SetRelativeLocation(FVector(0.f, 0.f, 70.f));
-		Settle();
-		return;
-	}
-	const TCHAR* Model = Name == TEXT("Stone") ? TEXT("Stone") : Name == TEXT("Plant Fibre") ? TEXT("Fibre") : Name == TEXT("Cord") ? TEXT("Cord") : nullptr;
-	if (Model)
-	{
-		SphereMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Items/%s/SM_Item_%s.SM_Item_%s"), Model, Model, Model)));
-		SphereMesh->SetWorldScale3D(FVector::OneVector);
-		LabelText->SetRelativeLocation(FVector(0.f, 0.f, 25.f));
-		Settle();
-		return;
-	}
-	SphereMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-	SphereMesh->SetWorldScale3D(FVector(0.22f));
-	Settle();
-	if (UMaterialInstanceDynamic* Colour = SphereMesh->CreateDynamicMaterialInstance(0))
-	{
-		Colour->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.4f, 0.4f, 0.4f));
-	}
-	// Labels must not be squashed with the mesh.
+	// Modelled items are true scale with their origin on the ground; the stick is a scan.
+	const FString Path = Name == TEXT("Fresh Water") ? FString(TEXT("/Game/Items/Spring/SM_Item_Spring.SM_Item_Spring")) : SapienItems::Info(Name).MeshPath;
+	SphereMesh->EmptyOverrideMaterials();
+	SphereMesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *Path));
+	SphereMesh->SetWorldScale3D(FVector(Name == TEXT("Stick") ? 0.7f : 1.f));
+	SapienItems::Dress(SphereMesh, Name);
+	// Labels must not be squashed or tipped with the mesh.
 	LabelText->SetUsingAbsoluteScale(true);
-	LabelText->SetRelativeLocation(FVector(0.f, 0.f, 25.f / 0.22f));
+	LabelText->SetRelativeLocation(FVector(0.f, 0.f, Name == TEXT("Fresh Water") ? 70.f : Name == TEXT("Berries") ? 55.f : 25.f));
+	Settle();
 }

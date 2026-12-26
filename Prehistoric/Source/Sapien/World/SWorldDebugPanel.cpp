@@ -1,4 +1,10 @@
 #include "World/SWorldDebugPanel.h"
+#include "Entities/SapienItems.h"
+#include "SapienPlayerController.h"
+#include "UI/SapienUIStyle.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienBiomeWorld.h"
 #include "Lab/SapienModelLab.h"
@@ -31,29 +37,29 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 	// The empty part of the screen must not block clicks.
 	SetVisibility(EVisibility::SelfHitTestInvisible);
 
-	TSharedRef<SHorizontalBox> WeatherRow = SNew(SHorizontalBox);
+	TSharedRef<SWrapBox> WeatherRow = SNew(SWrapBox).UseAllottedSize(true);
 	for (EWeatherType Type : { EWeatherType::Clear, EWeatherType::Rain, EWeatherType::Snow,
 		EWeatherType::Sunny, EWeatherType::Cloudy, EWeatherType::Foggy })
 	{
-		WeatherRow->AddSlot().AutoWidth().Padding(2)
+		WeatherRow->AddSlot().Padding(2)
 		[
 			MakeButton(StaticEnum<EWeatherType>()->GetDisplayValueAsText(Type),
 				[Type](FSapienClock& Clock) { Clock.Weather = Type; })
 		];
 	}
 
-	TSharedRef<SHorizontalBox> MoonRow = SNew(SHorizontalBox);
+	TSharedRef<SWrapBox> MoonRow = SNew(SWrapBox).UseAllottedSize(true);
 	for (ESapienMoonPhase Phase : { ESapienMoonPhase::NewMoon, ESapienMoonPhase::Waxing,
 		ESapienMoonPhase::FullMoon, ESapienMoonPhase::Waning })
 	{
-		MoonRow->AddSlot().AutoWidth().Padding(2)
+		MoonRow->AddSlot().Padding(2)
 		[
 			MakeButton(StaticEnum<ESapienMoonPhase>()->GetDisplayValueAsText(Phase),
 				[Phase](FSapienClock& Clock) { Clock.SkipToMoonPhase(Phase); })
 		];
 	}
 
-	TSharedRef<SHorizontalBox> TimeRow = SNew(SHorizontalBox);
+	TSharedRef<SWrapBox> TimeRow = SNew(SWrapBox).UseAllottedSize(true);
 	const TPair<const TCHAR*, double> Steps[] = {
 		{ TEXT("+6 hours"), FSapienClock::DaySeconds / 4.0 },
 		{ TEXT("+1 day"), FSapienClock::DaySeconds },
@@ -61,24 +67,24 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 	for (const auto& Step : Steps)
 	{
 		const double Seconds = Step.Value;
-		TimeRow->AddSlot().AutoWidth().Padding(2)
+		TimeRow->AddSlot().Padding(2)
 		[
 			MakeButton(FText::FromString(Step.Key),
 				[Seconds](FSapienClock& Clock) { Clock.Advance(Seconds); })
 		];
 	}
 
-	TSharedRef<SHorizontalBox> DifficultyRow = SNew(SHorizontalBox);
+	TSharedRef<SWrapBox> DifficultyRow = SNew(SWrapBox).UseAllottedSize(true);
 	for (ESapienDifficulty Diff : { ESapienDifficulty::Casual, ESapienDifficulty::Normal, ESapienDifficulty::Hardcore })
 	{
-		DifficultyRow->AddSlot().AutoWidth().Padding(2)
+		DifficultyRow->AddSlot().Padding(2)
 		[
 			MakeButton(StaticEnum<ESapienDifficulty>()->GetDisplayValueAsText(Diff),
 				[Diff](FSapienClock& Clock) { Clock.Difficulty = Diff; })
 		];
 	}
 
-	TSharedRef<SWrapBox> EventRow = SNew(SWrapBox).PreferredSize(600.f);
+	TSharedRef<SWrapBox> EventRow = SNew(SWrapBox).UseAllottedSize(true);
 	for (ESapienEvent Ev : { ESapienEvent::None, ESapienEvent::VolcanoEruption, ESapienEvent::Drought,
 		ESapienEvent::Flood, ESapienEvent::Sandstorm, ESapienEvent::Snowstorm,
 		ESapienEvent::Earthquake, ESapienEvent::LunarEclipse, ESapienEvent::SolarEclipse })
@@ -91,10 +97,10 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 	}
 
 	// Render distance and how things fade out there, to compare by eye.
-	TSharedRef<SHorizontalBox> FadeRow = SNew(SHorizontalBox);
+	TSharedRef<SWrapBox> FadeRow = SNew(SWrapBox).UseAllottedSize(true);
 	auto AddViewButton = [this, &FadeRow](const TCHAR* Label, TFunction<void(ASapienBiomeWorld&)> Apply, TFunction<bool()> Active)
 	{
-		FadeRow->AddSlot().AutoWidth().Padding(2)
+		FadeRow->AddSlot().Padding(2)
 		[
 			SNew(SButton).IsFocusable(false)
 			.ButtonColorAndOpacity_Lambda([Active]() { return Active() ? FLinearColor(0.9f, 0.55f, 0.1f) : FLinearColor::White; })
@@ -171,8 +177,8 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		})
 	];
 
-	TSharedRef<SHorizontalBox> FoodRow = SNew(SHorizontalBox);
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	TSharedRef<SWrapBox> FoodRow = SNew(SWrapBox).UseAllottedSize(true);
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+25 Food")))
 		.OnClicked_Lambda([this]()
@@ -184,7 +190,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("-25 Food")))
 		.OnClicked_Lambda([this]()
@@ -196,7 +202,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+25 Thirst")))
 		.OnClicked_Lambda([this]()
@@ -208,7 +214,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("-25 Thirst")))
 		.OnClicked_Lambda([this]()
@@ -220,7 +226,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+25 Fatigue")))
 		.OnClicked_Lambda([this]()
@@ -232,7 +238,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("-25 Fatigue")))
 		.OnClicked_Lambda([this]()
@@ -244,7 +250,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Attack (-1F/-1.5T)")))
 		.OnClicked_Lambda([this]()
@@ -256,7 +262,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+Fire")))
 		.OnClicked_Lambda([this]()
@@ -272,23 +278,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 			return FReply::Handled();
 		})
 	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
-	[
-		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+Stick")))
-		.OnClicked_Lambda([this]()
-		{
-			if (USapienClockSubsystem* Owner = Subsystem.Get())
-				if (UWorld* World = Owner->GetWorld())
-					if (APlayerController* PC = World->GetFirstPlayerController())
-						if (APawn* Pawn = PC->GetPawn())
-						{
-							const FVector Loc = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * 180.f;
-							World->SpawnActor<ASapienPickupActor>(ASapienPickupActor::StaticClass(), FVector(Loc.X, Loc.Y, 25.f), FRotator::ZeroRotator);
-						}
-			return FReply::Handled();
-		})
-	];
-	FoodRow->AddSlot().AutoWidth().Padding(2)
+	FoodRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("+Crafting Table")))
 		.OnClicked_Lambda([this]()
@@ -305,7 +295,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		})
 	];
 
-	TSharedRef<SWrapBox> EntityRow = SNew(SWrapBox).PreferredSize(600.f);
+	TSharedRef<SWrapBox> EntityRow = SNew(SWrapBox).UseAllottedSize(true);
 	for (const FSapienEntityDef& Def : GetSapienEntityDefs())
 	{
 		EntityRow->AddSlot().Padding(2)
@@ -340,108 +330,31 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		];
 	}
 
-	TSharedRef<SWrapBox> WeaponRow = SNew(SWrapBox).PreferredSize(680.f);
-	struct FDebugWeaponDef { const TCHAR* Label; const TCHAR* AssetPath; };
-	static const FDebugWeaponDef DebugWeapons[] = {
-		{ TEXT("Throwing Stone"),      TEXT("/Game/Weapons/SM_Weapon_ThrowingStone.SM_Weapon_ThrowingStone") },
-		{ TEXT("Fire-Hardened Spear"), TEXT("/Game/Weapons/SM_Weapon_FireHardenedSpear.SM_Weapon_FireHardenedSpear") },
-		{ TEXT("Flint Spear"),         TEXT("/Game/Weapons/SM_Weapon_FlintSpear.SM_Weapon_FlintSpear") },
-		{ TEXT("Bone Spear"),          TEXT("/Game/Weapons/SM_Weapon_BoneSpear.SM_Weapon_BoneSpear") },
-		{ TEXT("Self Bow"),            TEXT("/Game/Weapons/SM_Weapon_SelfBow.SM_Weapon_SelfBow") },
-		{ TEXT("Flint Arrow"),         TEXT("/Game/Weapons/SM_Weapon_FlintArrow.SM_Weapon_FlintArrow") },
-		{ TEXT("Poison Arrow"),        TEXT("/Game/Weapons/SM_Weapon_PoisonArrow.SM_Weapon_PoisonArrow") },
-		{ TEXT("Fire Arrow"),          TEXT("/Game/Weapons/SM_Weapon_FireArrow.SM_Weapon_FireArrow") },
-		{ TEXT("Sling"),               TEXT("/Game/Weapons/SM_Weapon_Sling.SM_Weapon_Sling") },
-	};
-
-	auto SpawnDebugWeapon = [this](const TCHAR* Label, const TCHAR* AssetPath, float ForwardCm, float RightCm)
+	// Items appear as real pickups on the ground in front of the player.
+	TSharedRef<SWrapBox> ItemRow = SNew(SWrapBox).UseAllottedSize(true);
+	for (const FString& Item : SapienItems::All())
 	{
-		if (USapienClockSubsystem* Owner = Subsystem.Get())
-		{
-			if (UWorld* World = Owner->GetWorld())
-			{
-				if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, AssetPath))
-				{
-					FVector SpawnLoc(0.f, 0.f, 100.f);
-					FRotator SpawnRot = FRotator::ZeroRotator;
-					if (APlayerController* PC = World->GetFirstPlayerController())
-					{
-						FVector CamLoc;
-						FRotator CamRot;
-						PC->GetPlayerViewPoint(CamLoc, CamRot);
-						const FVector Fwd2D = FVector(CamRot.Vector().X, CamRot.Vector().Y, 0.f).GetSafeNormal();
-						const FVector Right2D = FVector::CrossProduct(FVector::UpVector, Fwd2D).GetSafeNormal();
-						SpawnLoc = CamLoc + Fwd2D * ForwardCm + Right2D * RightCm;
-						// Rest cleanly on the terrain right in front of the player (or slightly below camera if flying high)
-						TActorIterator<ASapienBiomeWorld> It(World);
-						if (It)
-						{
-							const float GroundZ = It->GetTerrainHeightAt(SpawnLoc.X, SpawnLoc.Y);
-							if (FMath::Abs(CamLoc.Z - GroundZ) < 600.f)
-							{
-								SpawnLoc.Z = GroundZ + 4.f;
-							}
-							else
-							{
-								SpawnLoc.Z = CamLoc.Z - 50.f;
-							}
-						}
-						SpawnRot = FRotator(0.f, CamRot.Yaw + 90.f, 0.f);
-					}
-					if (AStaticMeshActor* Act = World->SpawnActor<AStaticMeshActor>(AStaticMeshActor::StaticClass(), SpawnLoc, SpawnRot))
-					{
-						Act->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
-						Act->GetStaticMeshComponent()->SetStaticMesh(Mesh);
-						Act->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-						if (UTextRenderComponent* Txt = NewObject<UTextRenderComponent>(Act))
-						{
-							Txt->SetupAttachment(Act->GetRootComponent());
-							Txt->RegisterComponent();
-							Txt->SetRelativeLocation(FVector(0.f, 0.f, Mesh->GetBoundingBox().GetSize().Z + 18.f));
-							Txt->SetText(FText::FromString(Label));
-							Txt->SetWorldSize(12.f);
-							Txt->SetHorizontalAlignment(EHTA_Center);
-							Txt->SetTextRenderColor(FColor(255, 240, 190));
-						}
-					}
-				}
-			}
-		}
-	};
-
-	WeaponRow->AddSlot().Padding(2)
-	[
-		SNew(SButton)
-		.IsFocusable(false)
-		.Text(FText::FromString(TEXT("+ALL 9 Weapons")))
-		.OnClicked_Lambda([SpawnDebugWeapon]()
-		{
-			constexpr int32 Count = UE_ARRAY_COUNT(DebugWeapons);
-			for (int32 i = 0; i < Count; ++i)
-			{
-				const float OffsetRight = (i - (Count - 1) * 0.5f) * 65.f;
-				SpawnDebugWeapon(DebugWeapons[i].Label, DebugWeapons[i].AssetPath, 240.f, OffsetRight);
-			}
-			return FReply::Handled();
-		})
-	];
-	for (const FDebugWeaponDef& W : DebugWeapons)
-	{
-		WeaponRow->AddSlot().Padding(2)
+		ItemRow->AddSlot().Padding(2)
 		[
-			SNew(SButton)
-			.IsFocusable(false)
-			.Text(FText::FromString(FString::Printf(TEXT("+%s"), W.Label)))
-			.OnClicked_Lambda([SpawnDebugWeapon, W]()
+			SNew(SButton).IsFocusable(false).Text(FText::FromString(Item))
+			.OnClicked_Lambda([this, Item]()
 			{
-				SpawnDebugWeapon(W.Label, W.AssetPath, 180.f, 0.f);
+				if (USapienClockSubsystem* Owner = Subsystem.Get()) SpawnItem(Owner->GetWorld(), Item);
 				return FReply::Handled();
 			})
 		];
 	}
+	TSharedRef<SButton> DeathPreview = SNew(SButton).IsFocusable(false).Text(FText::FromString(TEXT("Preview death screen")))
+		.OnClicked_Lambda([this]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				if (ASapienPlayerController* PC = Cast<ASapienPlayerController>(Owner->GetWorld()->GetFirstPlayerController()))
+					PC->ShowDeathScreen(TEXT("Debug preview"));
+			return FReply::Handled();
+		});
 
-	TSharedRef<SHorizontalBox> FlyRow = SNew(SHorizontalBox);
-	FlyRow->AddSlot().AutoWidth().Padding(2)
+	TSharedRef<SWrapBox> FlyRow = SNew(SWrapBox).UseAllottedSize(true);
+	FlyRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false)
 		.Text_Lambda([this]()
@@ -466,7 +379,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 		})
 	];
 	const bool bInLab = SapienLab::bActive;
-	FlyRow->AddSlot().AutoWidth().Padding(2)
+	FlyRow->AddSlot().Padding(2)
 	[
 		SNew(SButton).IsFocusable(false).Text(FText::FromString(bInLab ? TEXT("Back to World") : TEXT("Model Lab")))
 		.OnClicked_Lambda([this, bInLab]()
@@ -479,7 +392,7 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 	];
 	auto AddBiomeTeleportBtn = [&](const TCHAR* Label, float TargetX, float TargetY)
 	{
-		FlyRow->AddSlot().AutoWidth().Padding(2)
+		FlyRow->AddSlot().Padding(2)
 		[
 			SNew(SButton).IsFocusable(false).Text(FText::FromString(Label))
 			.OnClicked_Lambda([this, TargetX, TargetY]()
@@ -506,32 +419,77 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 	AddBiomeTeleportBtn(TEXT("TP Temperate"),      0.f, 0.f);
 	AddBiomeTeleportBtn(TEXT("TP Coastal"),    38000.f, 0.f);
 
+	static const TCHAR* TabNames[] = { TEXT("Time and sky"), TEXT("Weather and disasters"), TEXT("Rendering"), TEXT("Items and spawning"), TEXT("Player and teleport") };
+	TSharedRef<SWrapBox> Tabs = SNew(SWrapBox).UseAllottedSize(true);
+	for (int32 i = 0; i < UE_ARRAY_COUNT(TabNames); ++i)
+	{
+		Tabs->AddSlot().Padding(2)
+		[
+			SNew(SButton).IsFocusable(false)
+			.ButtonColorAndOpacity_Lambda([i]() { return i == ActiveTab ? SapienUI::Ochre : FLinearColor(0.25f, 0.23f, 0.20f); })
+			.OnClicked_Lambda([i]() { ActiveTab = i; return FReply::Handled(); })
+			[ SapienUI::Text(FText::FromString(TabNames[i]), 10, true) ]
+		];
+	}
+	auto Page = [](std::initializer_list<TPair<const TCHAR*, TSharedRef<SWidget>>> Sections)
+	{
+		TSharedRef<SScrollBox> Box = SNew(SScrollBox);
+		for (const auto& Section : Sections)
+		{
+			Box->AddSlot().Padding(0.f, 4.f, 10.f, 4.f)
+			[
+				SNew(SExpandableArea)
+				.AreaTitle(FText::FromString(Section.Key))
+				.AreaTitleFont(SapienUI::Font(11, true))
+				.BorderBackgroundColor(SapienUI::Edge)
+				.InitiallyCollapsed(false)
+				.BodyContent()[ Section.Value ]
+			];
+		}
+		return Box;
+	};
+
 	ChildSlot
 	.HAlign(HAlign_Left)
 	.VAlign(VAlign_Top)
 	.Padding(16)
 	[
-		SNew(SBorder)
-		.Padding(8)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight()[ FlyRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ WeatherRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ FadeRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ GlareRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ MoonRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ TimeRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ DifficultyRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ FoodRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ EventRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ WeaponRow ]
-			+ SVerticalBox::Slot().AutoHeight()[ EntityRow ]
-			+ SVerticalBox::Slot().AutoHeight().Padding(2)
+		SapienUI::Panel(
+			SNew(SBox).WidthOverride(660.f).MaxDesiredHeight(620.f)
 			[
-				SNew(STextBlock).Text(this, &SWorldDebugPanel::GetReadout)
-			]
-		]
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[ Tabs ]
+				+ SVerticalBox::Slot().FillHeight(1.f)
+				[
+					SNew(SWidgetSwitcher).WidgetIndex_Lambda([]() { return ActiveTab; })
+					+ SWidgetSwitcher::Slot()[ Page({ { TEXT("Skip time"), TimeRow }, { TEXT("Moon phase"), MoonRow }, { TEXT("Glare"), GlareRow } }) ]
+					+ SWidgetSwitcher::Slot()[ Page({ { TEXT("Weather"), WeatherRow }, { TEXT("Disasters and events"), EventRow }, { TEXT("Difficulty"), DifficultyRow } }) ]
+					+ SWidgetSwitcher::Slot()[ Page({ { TEXT("Fade style and render distance"), FadeRow } }) ]
+					+ SWidgetSwitcher::Slot()[ Page({ { TEXT("Items (dropped in front of you)"), ItemRow }, { TEXT("Creatures"), EntityRow } }) ]
+					+ SWidgetSwitcher::Slot()[ Page({ { TEXT("Movement and teleport"), FlyRow }, { TEXT("Needs and camp"), FoodRow }, { TEXT("End screen"), DeathPreview },
+						{ TEXT("Readout"), SNew(STextBlock).Text(this, &SWorldDebugPanel::GetReadout).Font(SapienUI::Font(10)).ColorAndOpacity(SapienUI::Bone) } }) ]
+				]
+			])
 	];
+}
+
+int32 SWorldDebugPanel::ActiveTab = 0;
+
+ASapienPickupActor* SWorldDebugPanel::SpawnItem(UWorld* World, const FString& Item)
+{
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Pawn) return nullptr;
+	// In front of where the camera faces, a little scattered so a second spawn does not hide the first.
+	FVector Eye;
+	FRotator View;
+	PC->GetPlayerViewPoint(Eye, View);
+	const FRotator Yaw(0.f, View.Yaw, 0.f);
+	const FVector At = Pawn->GetActorLocation() + Yaw.Vector() * 150.f
+		+ FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y) * FMath::FRandRange(-30.f, 30.f);
+	ASapienPickupActor* Pickup = World->SpawnActor<ASapienPickupActor>(At, FRotator(0.f, View.Yaw + 90.f, 0.f));
+	if (Pickup) Pickup->SetItem(Item);
+	return Pickup;
 }
 
 TSharedRef<SWidget> SWorldDebugPanel::MakeButton(const FText& Label, TFunction<void(FSapienClock&)> Action)

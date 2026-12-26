@@ -4,6 +4,8 @@
 #include "SapienCharacter.h"
 #include "SapienConsumeComponent.h"
 #include "SapienFirstPersonRigComponent.h"
+#include "Entities/SapienItems.h"
+#include "UI/SapienDisplaySettings.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Entities/SapienPickupActor.h"
 #include "Entities/SapienCraftingTableActor.h"
@@ -81,7 +83,7 @@ void ASapienCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 
 		// Looking/Aiming
 		EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &ASapienCharacter::LookInput);
-		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &ASapienCharacter::LookInput);
+		EnhancedInputComponent->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &ASapienCharacter::MouseLookInput);
 	}
 	else
 	{
@@ -131,6 +133,12 @@ void ASapienCharacter::LookInput(const FInputActionValue& Value)
 	// pass the axis values to the aim input
 	DoAim(LookAxisVector.X, LookAxisVector.Y);
 
+}
+
+void ASapienCharacter::MouseLookInput(const FInputActionValue& Value)
+{
+	const FVector2D Look = Value.Get<FVector2D>() * FSapienDisplaySettings::Get().MouseSensitivity;
+	DoAim(Look.X, Look.Y);
 }
 
 void ASapienCharacter::DoAim(float Yaw, float Pitch)
@@ -620,54 +628,66 @@ void ASapienCharacter::InteractPressed()
 		}
 	}
 
-	if (FPRig->TryInteract() || TryEatOrDrink())
+	// Meat on and off the spit, and butchering, come before eating from a carcass.
+	if (ASapienCampfireActor* Fire = FocusedFire())
+	{
+		FString Raw;
+		ESapienDoneness Done;
+		FString Species;
+		auto Roastable = [&](const FString& N) { return SapienItems::ParseMeat(N, Done, Species) && Done <= ESapienDoneness::Seared; };
+		if (Roastable(HeldItemName())) Raw = HeldItemName();
+		else if (const FString* Found = InventoryItems.FindByPredicate(Roastable)) Raw = *Found;
+		if (!Raw.IsEmpty() && Fire->Roasts.Num() < ASapienCampfireActor::SpitPlaces && Fire->PlaceMeat(Raw))
+		{
+			RemoveItem(Raw);
+			Notify(FString::Printf(TEXT("%s is on the spit"), *Raw));
+			USapienAudioSubsystem::Cue(this, TEXT("pickup"), 0.6f);
+			return;
+		}
+		if (Fire->Roasts.Num() && InventorySlotsUsed < MaxInventorySlots)
+		{
+			const FString Taken = Fire->TakeMeat();
+			AddItem(Taken);
+			Notify(FString::Printf(TEXT("Took %s"), *Taken));
+			USapienAudioSubsystem::Cue(this, TEXT("pickup"), 0.6f);
+			return;
+		}
+	}
+	if (HeldItemName() == TEXT("Stone Axe"))
+	{
+		if (ASapienEntityActor* Carcass = FocusedCarcass())
+		{
+			Butcher(*Carcass);
+			return;
+		}
+	}
+	if (FPRig->TryInteract())
 	{
 		return;
 	}
 
-	if (InventorySlotsUsed >= MaxInventorySlots)
+	ASapienPickupActor* Pickup = FocusedPickup();
+	// Berries are eaten from the bush when hungry and carried away when not.
+	const bool bEatFirst = !Pickup || (Pickup->ItemName == TEXT("Berries") && FoodBar < MaxFoodBar - 5.f);
+	if (bEatFirst && TryEatOrDrink())
 	{
 		return;
 	}
-
-	ASapienPickupActor* ClosestPickup = nullptr;
-	float ClosestDistSq = 250.f * 250.f;
-
-	for (TActorIterator<ASapienPickupActor> It(World); It; ++It)
+	if (Pickup && AddItem(Pickup->ItemName))
 	{
-		ASapienPickupActor* Pickup = *It;
-		if (Pickup && Pickup->ItemName != TEXT("Fresh Water"))   // a spring is drunk from, never carried
-		{
-			const float DistSq = FVector::DistSquared(MyLoc, Pickup->GetActorLocation());
-			if (DistSq <= ClosestDistSq)
-			{
-				ClosestDistSq = DistSq;
-				ClosestPickup = Pickup;
-			}
-		}
-	}
-
-	if (ClosestPickup)
-	{
-		for (int32 i = 0; i < InventoryItems.Num(); ++i)
-		{
-			if (InventoryItems[i].IsEmpty())
-			{
-				InventoryItems[i] = ClosestPickup->ItemName;
-				break;
-			}
-		}
-		int32 Used = 0;
-		for (const FString& Item : InventoryItems) { if (!Item.IsEmpty()) ++Used; }
-		InventorySlotsUsed = Used;
-		ClosestPickup->Destroy();
+		Notify(FString::Printf(TEXT("Picked up %s"), *Pickup->ItemName));
+		Pickup->Destroy();
 		USapienAudioSubsystem::Cue(this, TEXT("pickup"), 0.7f);
+	}
+	else if (Pickup)
+	{
+		Notify(TEXT("Your pack is full"));
 	}
 }
 
 void ASapienCharacter::PerformAttack()
 {
-	if (Consume->IsBusy() || FPRig->IsBusy() || StaminaBar < 10.f)
+	if (bInventoryOpen || bAltHeld || Consume->IsBusy() || FPRig->IsBusy() || UseHeldItem() || StaminaBar < 10.f)
 	{
 		return;
 	}
@@ -676,7 +696,7 @@ void ASapienCharacter::PerformAttack()
 	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.6f);
 	if (UWorld* World = GetWorld())
 	{
-		const bool bSpear = IsHolding(TEXT("Flint Spear"));
+		const bool bSpear = HeldItemName().EndsWith(TEXT("Spear"));
 		const float Reach = bSpear ? 340.f : 250.f;
 		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();
 		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * Reach;
@@ -701,7 +721,7 @@ void ASapienCharacter::PerformAttack()
 
 void ASapienCharacter::PerformHeavyAttack()
 {
-	if (Consume->IsBusy() || FPRig->IsBusy() || StaminaBar < 25.f)
+	if (bInventoryOpen || bAltHeld || Consume->IsBusy() || FPRig->IsBusy() || UseHeldItem() || StaminaBar < 25.f)
 	{
 		return;
 	}
@@ -713,7 +733,7 @@ void ASapienCharacter::PerformHeavyAttack()
 	USapienAudioSubsystem::Cue(this, TEXT("grunt_jump"), 0.6f);
 	if (UWorld* World = GetWorld())
 	{
-		const bool bSpear = IsHolding(TEXT("Flint Spear"));
+		const bool bSpear = HeldItemName().EndsWith(TEXT("Spear"));
 		const float Reach = bSpear ? 360.f : 250.f;
 		FVector Start = FirstPersonCameraComponent ? FirstPersonCameraComponent->GetComponentLocation() : GetActorLocation();
 		FVector End = Start + (FirstPersonCameraComponent ? FirstPersonCameraComponent->GetForwardVector() : GetActorForwardVector()) * Reach;
@@ -744,6 +764,7 @@ bool ASapienCharacter::IsHolding(const TCHAR* Item) const
 
 void ASapienCharacter::UpdateHeldItem()
 {
+<<<<<<< HEAD
 	if (FPRig->Owns())   // the arm rig holds everything in its hands
 	{
 		HeldMesh->SetVisibility(false);
@@ -751,19 +772,38 @@ void ASapienCharacter::UpdateHeldItem()
 	}
 	const bool bSpear = IsHolding(TEXT("Flint Spear"));
 	if (bSpear && !HeldMesh->GetStaticMesh())
+=======
+	const FString Item = HeldItemName();
+	if (Item != ShownItem)
+>>>>>>> feat/ui-inventory-debug
 	{
-		if (UStaticMesh* Spear = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_FlintSpear.SM_Weapon_FlintSpear")))
+		ShownItem = Item;
+		UStaticMesh* Model = Item.IsEmpty() ? nullptr : SapienItems::Mesh(Item);
+		HeldMesh->EmptyOverrideMaterials();
+		HeldMesh->SetStaticMesh(Model);
+		if (Model)
 		{
-			HeldMesh->SetStaticMesh(Spear);
-			// Lay the shaft's long axis along the view, held low on the right.
-			const FVector Extent = Spear->GetBounds().BoxExtent;
-			const FRotator Along = Extent.Z >= FMath::Max(Extent.X, Extent.Y) ? FRotator(-86.f, -3.f, 0.f)
-				: Extent.Y > Extent.X ? FRotator(4.f, -93.f, 0.f) : FRotator(8.f, -6.f, 0.f);
-			HeldMesh->SetRelativeRotation(Along);
-			HeldMesh->SetRelativeLocation(FVector(48.f, 20.f, -20.f) - Along.RotateVector(Spear->GetBounds().Origin));
+			const FVector E = Model->GetBounds().BoxExtent;
+			const bool bLong = Item.EndsWith(TEXT("Spear")) || Item.EndsWith(TEXT("Arrow"));
+			const FRotator Level = E.Z >= FMath::Max(E.X, E.Y) ? FRotator(-86.f, -3.f, 0.f)
+				: E.Y > E.X ? FRotator(4.f, -93.f, 0.f) : FRotator(8.f, -6.f, 0.f);
+			FRotator Turn = bLong ? Level : FRotator(0.f, 20.f, 0.f);
+			FVector Hand(48.f, 20.f, -20.f);
+			float Scale = 1.f;
+			if (Item == TEXT("Stone Axe")) { Turn = FRotator(-25.f, -10.f, 8.f); Hand = FVector(50.f, 24.f, -18.f); }
+			else if (Item == TEXT("Self Bow")) { Turn = FRotator(0.f, 0.f, 8.f); Hand = FVector(60.f, 14.f, -10.f); }
+			else if (!bLong)
+			{
+				Hand = FVector(45.f, 18.f, -19.f);
+				Scale = FMath::Min(1.f, 14.f / FMath::Max(1.f, E.GetMax()));
+			}
+			HeldMesh->SetRelativeScale3D(FVector(Scale));
+			HeldMesh->SetRelativeRotation(Turn);
+			HeldMesh->SetRelativeLocation(Hand - Turn.RotateVector(Model->GetBounds().Origin * Scale));
+			SapienItems::Dress(HeldMesh, Item);
 		}
 	}
-	HeldMesh->SetVisibility(bSpear && !Consume->IsBusy());
+	HeldMesh->SetVisibility(!Item.IsEmpty() && !Consume->IsBusy());
 }
 
 void ASapienCharacter::CraftByHand()
@@ -774,6 +814,10 @@ void ASapienCharacter::CraftByHand()
 	}
 	auto Find = [this](const TCHAR* Item) { return InventoryItems.IndexOfByKey(FString(Item)); };
 	auto CountOf = [this](const TCHAR* Item) { int32 N = 0; for (const FString& Held : InventoryItems) N += Held == Item; return N; };
+	if ((HeldItemName() == TEXT("Stone") || Find(TEXT("Flint")) == INDEX_NONE) && Craft(TEXT("Stone Axe")))
+	{
+		return;
+	}
 	if (Find(TEXT("Flint")) == INDEX_NONE || CountOf(TEXT("Stick")) < 1)
 	{
 		return;

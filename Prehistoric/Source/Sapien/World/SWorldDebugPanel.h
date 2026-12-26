@@ -15,6 +15,10 @@ public:
 
 	void Construct(const FArguments& InArgs, USapienClockSubsystem* InSubsystem);
 
+	/** Drops a real, carryable item in front of the player. */
+	static class ASapienPickupActor* SpawnItem(class UWorld* World, const FString& Item);
+	static int32 ActiveTab;
+
 private:
 	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void(FSapienClock&)> Action);
 	FText GetReadout() const;

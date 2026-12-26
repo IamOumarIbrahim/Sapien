@@ -41,3 +41,23 @@ private:
 	FSimpleDelegate Resume;
 	bool bPause = false;
 };
+
+/** Permadeath: cause and survival time, and no way back into this life. */
+class SSapienDeathScreen : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SSapienDeathScreen) : _SurvivedSeconds(0.f) {}
+		SLATE_ARGUMENT(FString, Cause)
+		SLATE_ARGUMENT(float, SurvivedSeconds)
+		SLATE_EVENT(FSimpleDelegate, OnNewGame)
+		SLATE_EVENT(FSimpleDelegate, OnMainMenu)
+		SLATE_EVENT(FSimpleDelegate, OnQuit)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	TSharedPtr<SWidget> GetDefaultFocus() const { return NewGameButton; }
+
+private:
+	FButtonStyle ButtonStyle;
+	TSharedPtr<SWidget> NewGameButton;
+};

@@ -13,6 +13,7 @@
 #include "World/SWorldDebugPanel.h"
 #include "World/SSapienHud.h"
 #include "World/SapienViewShot.h"
+#include "World/SapienUXTest.h"
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
 #include "UI/SSapienMenu.h"
@@ -58,9 +59,10 @@ void ASapienPlayerController::BeginPlay()
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
 			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
-			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit")) || FParse::Param(Cmd, TEXT("SapienSurvivalTest")) || FParse::Param(Cmd, TEXT("ConsumeTest"))
+			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit")) || FParse::Param(Cmd, TEXT("SapienSurvivalTest")) || FParse::Param(Cmd, TEXT("ConsumeTest")) || FParse::Param(Cmd, TEXT("SapienUXTest"))
 			|| FCString::Stristr(Cmd, TEXT("SapienView="));
 		SapienViewShot::Start(this);
+		SapienUXTest::Start(this);
 		const bool bIntro = GetWorld()->URL.HasOption(TEXT("SapienIntro")) || FParse::Param(Cmd, TEXT("SapienIntroShots"));
 		if (bIntro)
 		{
@@ -169,8 +171,7 @@ void ASapienPlayerController::ToggleDebugPanel()
 	if (DebugPanel.IsValid())
 	{
 		HideDebugPanel();
-		SetShowMouseCursor(false);
-		SetInputMode(FInputModeGameOnly());
+		RestoreInput();
 		return;
 	}
 
@@ -203,8 +204,12 @@ void ASapienPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	HideMenu();
 	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport(); Viewport && GetLocalPlayer())
 	{
-		if (BodyOverlay) Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), BodyOverlay.ToSharedRef());
-		if (DeathScreen) Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), DeathScreen.ToSharedRef());
+		if (BodyOverlay.IsValid()) Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), BodyOverlay.ToSharedRef());
+		if (DeathScreen.IsValid())
+		{
+			Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), DeathScreen.ToSharedRef());
+			DeathScreen.Reset();
+		}
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -265,12 +270,65 @@ void ASapienPlayerController::CycleRenderDistance()
 	}
 }
 
+void ASapienPlayerController::RestoreInput()
+{
+	ASapienCharacter* Char = Cast<ASapienCharacter>(GetPawn());
+	if (DebugPanel.IsValid())
+	{
+		SetShowMouseCursor(true);
+		SetInputMode(FInputModeGameAndUI());
+	}
+	else if (Char)
+	{
+		Char->bAltHeld = false;   // its release may have gone to a menu
+		Char->UpdateCursorState();
+	}
+	else
+	{
+		SetShowMouseCursor(false);
+		SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void ASapienPlayerController::ShowDeathScreen(const FString& CauseOfDeath)
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (DeathScreen.IsValid() || !Viewport || !GetLocalPlayer()) return;
+	HideMenu();
+	HideDebugPanel();
+	TSharedRef<SSapienDeathScreen> Screen = SNew(SSapienDeathScreen)
+		.Cause(CauseOfDeath)
+		.SurvivedSeconds(GetWorld()->GetTimeSeconds())
+		.OnNewGame(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::NewGame))
+		.OnMainMenu(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::MainMenu))
+		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::QuitGame));
+	DeathScreen = Screen;
+	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), Screen, 30);
+	SetPause(true);
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(Screen->GetDefaultFocus());
+	SetInputMode(Mode);
+	SetShowMouseCursor(true);
+}
+
+void ASapienPlayerController::MainMenu()
+{
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true);
+}
+
 void ASapienPlayerController::OpenPauseMenu()
 {
-	ASapienCharacter* Living = Cast<ASapienCharacter>(GetPawn());
-	if (!Menu.IsValid() && !Intro.IsValid() && !(Living && Living->bDead))
+	ASapienCharacter* Char = Cast<ASapienCharacter>(GetPawn());
+	// Escape closes the pack before it opens the menu.
+	if (Char && Char->bInventoryOpen && !DeathScreen.IsValid() && !Char->bDead)
 	{
-		if (Living) Living->SuspendForPause();
+		Char->ToggleInventory();
+		RestoreInput();
+		return;
+	}
+	if (!Menu.IsValid() && !Intro.IsValid() && !DeathScreen.IsValid() && !(Char && Char->bDead))
+	{
+		if (Char) Char->SuspendForPause();
 		SetPause(true);
 		ShowMenu(true);
 	}
@@ -283,8 +341,7 @@ void ASapienPlayerController::ResumeGame()
 	// Keys released while the menu had focus must not stay held.
 	FlushPressedKeys();
 	if (ASapienCharacter* Living = Cast<ASapienCharacter>(GetPawn())) Living->SuspendForPause();
-	SetShowMouseCursor(false);
-	SetInputMode(FInputModeGameOnly());
+	RestoreInput();
 }
 
 void ASapienPlayerController::RestartLevel()
@@ -367,43 +424,20 @@ void ASapienPlayerController::AddBodyOverlay()
 void ASapienPlayerController::ShowDeathScreen(const FString& Cause, float SecondsAlive)
 {
 	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
-	if (!Viewport || !GetLocalPlayer() || DeathScreen) return;
-	SetIgnoreMoveInput(true);
-	SetIgnoreLookInput(true);
+	if (DeathScreen.IsValid() || !Viewport || !GetLocalPlayer()) return;
+	HideMenu();
 	HideDebugPanel();
-	const float Died = GetWorld()->GetRealTimeSeconds();
-	TWeakObjectPtr<ASapienPlayerController> Self = this;
-	// The screen closes in only after the fall to the ground has been seen.
-	auto Fade = [Self, Died]() { return Self.IsValid() ? FMath::Clamp(float(Self->GetWorld()->GetRealTimeSeconds()) - Died - 1.2f, 0.f, 1.f) : 1.f; };
-	auto Text = [](const FString& S, int32 Size, const FLinearColor& Color)
-	{
-		return SNew(STextBlock).Text(FText::FromString(S)).Font(FCoreStyle::GetDefaultFontStyle("Regular", Size)).ColorAndOpacity(Color);
-	};
-	auto Button = [](const FString& Label, TFunction<void()> Do)
-	{
-		return SNew(SButton).ContentPadding(FMargin(28.f, 10.f)).OnClicked_Lambda([Do]() { Do(); return FReply::Handled(); })
-			[ SNew(STextBlock).Text(FText::FromString(Label)).Font(FCoreStyle::GetDefaultFontStyle("Regular", 16)) ];
-	};
-	SAssignNew(DeathScreen, SBorder)
-		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor_Lambda([Fade]() { return FSlateColor(FLinearColor(0.01f, 0.f, 0.f, 0.82f * Fade())); })
-		.ColorAndOpacity_Lambda([Fade]() { return FLinearColor(1.f, 1.f, 1.f, Fade()); })
-		.HAlign(HAlign_Center).VAlign(VAlign_Center)
-		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Text(TEXT("YOU DIED"), 54, FLinearColor(0.55f, 0.03f, 0.02f)) ]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 18)[ Text(Cause, 22, FLinearColor(0.9f, 0.86f, 0.78f)) ]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Text(FString::Printf(TEXT("Survived %d min %02d s. This life is over."),
-				int32(SecondsAlive) / 60, int32(SecondsAlive) % 60), 14, FLinearColor(0.6f, 0.57f, 0.52f)) ]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 36, 0, 8)
-			[ Button(TEXT("Return to title"), [Self]()
-				{
-					if (Self.IsValid()) UGameplayStatics::OpenLevel(Self.Get(), FName(*UGameplayStatics::GetCurrentLevelName(Self.Get(), true)));
-				}) ]
-			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Button(TEXT("Quit"), [Self]() { if (Self.IsValid()) Self->QuitGame(); }) ]
-		];
-	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), DeathScreen.ToSharedRef(), 15);
+	TSharedRef<SSapienDeathScreen> Screen = SNew(SSapienDeathScreen)
+		.Cause(Cause)
+		.SurvivedSeconds(SecondsAlive)
+		.OnNewGame(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::NewGame))
+		.OnMainMenu(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::MainMenu))
+		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::QuitGame));
+	DeathScreen = Screen;
+	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), Screen, 30);
+	SetPause(true);
 	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(Screen->GetDefaultFocus());
 	SetInputMode(Mode);
 	SetShowMouseCursor(true);
 }

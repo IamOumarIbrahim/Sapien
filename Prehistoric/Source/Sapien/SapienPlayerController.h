@@ -22,6 +22,11 @@ class SAPIEN_API ASapienPlayerController : public APlayerController
 	
 public:
 
+	/** Permadeath end screen. The game stays paused until the player leaves it. */
+	void ShowDeathScreen(const FString& CauseOfDeath);
+	void ToggleDebugPanel();
+	TSharedPtr<class SWidget> DeathScreen;
+
 	/** Constructor */
 	ASapienPlayerController();
 
@@ -65,12 +70,12 @@ protected:
 	/** Blood and frost drawn over the view. */
 	void AddBodyOverlay();
 	TSharedPtr<class SWidget> BodyOverlay;
-	TSharedPtr<class SWidget> DeathScreen;
 	TSharedPtr<struct FSlateBrush> EdgeBrush, FrostBrush;
 	UPROPERTY() TArray<TObjectPtr<class UTexture2D>> OverlayTextures;
-
-	void ToggleDebugPanel();
 	void HideDebugPanel();
+	/** Puts the cursor back the way the open panels need it. */
+	void RestoreInput();
+	void MainMenu();
 
 	TSharedPtr<class SSapienMenu> Menu;
 

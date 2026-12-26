@@ -20,7 +20,8 @@ public:
 
 	bool IsBusy() const { return Action != EAction::None; }
 	/** Returns false if the assets are missing, so the caller can fall back to an instant meal. */
-	bool BeginEat();
+	/** Food and gut are the totals the whole meal gives. */
+	bool BeginEat(float Food = 20.f, float Gut = -8.f);
 	bool BeginDrink(float WaterSurfaceZ);
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Function) override;
 
@@ -34,6 +35,7 @@ private:
 	UPROPERTY() TObjectPtr<UAnimSequence> DrinkClip;
 
 	float Time = 0.f, Length = 0.f, WaterZ = 0.f, StartPitch = 0.f, StartHealth = 0.f, DropDebt = 0.f;
+	float FoodScale = 1.f, GutScale = 1.f;
 	int32 NextEvent = 0;
 	bool bWasCrouched = false, bHaveBase = false;
 	FVector CameraBase = FVector::ZeroVector;

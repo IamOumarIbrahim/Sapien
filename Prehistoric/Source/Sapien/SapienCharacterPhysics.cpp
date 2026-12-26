@@ -13,6 +13,14 @@ void ASapienCharacter::ThrowPressed()
 	if (bInventoryOpen || !InventoryItems.IsValidIndex(Slot)) return;
 	const FString Item = InventoryItems[Slot];
 	const bool bStick = Item == TEXT("Stick"), bFlint = Item == TEXT("Flint");
+	const bool bSpear = Item.EndsWith(TEXT("Spear"));
+	if (bSpear || Item == TEXT("Stone") || Item == TEXT("Throwing Stone"))
+	{
+		InventoryItems[Slot].Empty();
+		Shoot(Item, bSpear ? 2000.f : 2200.f, bSpear ? 65.f : 25.f);
+		ConsumeStamina(bSpear ? 15.f : 5.f);
+		return;
+	}
 	if (!bStick && !bFlint) return;
 	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, bStick
 		? TEXT("/Game/Environment/PropsRealistic/dry_branches_medium_01/dry_branches_medium_01_1k/StaticMeshes/dry_branches_medium_01_b.dry_branches_medium_01_b")
