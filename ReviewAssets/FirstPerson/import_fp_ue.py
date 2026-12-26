@@ -138,6 +138,7 @@ mats["FPI_Hide"] = pbr("M_FPI_Hide", *leather, tint=(1.0, .55, .42))
 mats["FPI_Char"] = flat("M_FPI_Char", (.02, .012, .008), .85)
 mats["FPI_Berry"] = flat("M_FPI_Berry", (.11, .004, .02), .25)
 mats["FPI_Guts"] = flat("M_FPI_Guts", (.20, .022, .02), .42)
+mats["FPI_Fat"] = flat("M_FPI_Fat", (.42, .24, .17), .38)
 mats["FPI_Blood"] = flat("M_FPI_Blood", (.09, .004, .004), .2)
 for w in ("BoneSpear", "FireArrow", "FireHardenedSpear", "FlintArrow", "FlintSpear", "PoisonArrow", "SelfBow", "Sling", "ThrowingStone"):
     t = [unreal.load_asset(f"/Game/Weapons/Textures/T_SM_Weapon_{w}_{k}") for k in ("BaseColor", "Normal", "Roughness")]

@@ -240,26 +240,53 @@ def gut_mesh():
     return join([o, liver], "Guts")
 HIDE_A = E(.15, .40, -.62)          # where the hide still holds on the carcass
 HIDE_B = E(-.01, .40, -.56)         # the edge the hand takes
+fat_m = flat("M_FPI_Fat", (.42, .24, .17), .38)
 def hide_mesh():
-    bm = bmesh.new(); nx, ny = 14, 14; grid = []
+    bm = bmesh.new(); nx, ny = 22, 24; grid = []
     across = V((0, 1, 0))
     for i in range(nx + 1):
         t = i / nx; row = []
         for j in range(ny + 1):
             u = j / ny - .5
-            p = HIDE_A.lerp(HIDE_B, t) + across * u * (.26 - .12 * t) + V((0, 0, .008 * noise.noise(V((t * 7, u * 9, 0)))))
+            # torn, uneven outline; the pelt sags round the belly and curls where the hand takes it
+            edge = 1 + .16 * noise.noise(V((t * 5.3, 2.1 if u > 0 else -3.7, 0))) * abs(2 * u) ** 3
+            width = (.27 - .13 * t) * (1 - .22 * (2 * t - 1) ** 6) * edge
+            p = HIDE_A.lerp(HIDE_B, t) + across * u * width
+            p += (HIDE_B - HIDE_A).normalized() * (.014 * noise.noise(V((u * 11, 7.0, 0))) * t ** 4)
+            sag = -.035 * (2 * u) ** 2 + .016 * max(0, t - .75) * 4
+            p += V((0, 0, sag + .009 * noise.noise(V((t * 6, u * 10, 0))) + .004 * noise.noise(V((t * 23, u * 31, 1)))))
             row.append(bm.verts.new(p))
         grid.append(row)
     for i in range(nx):
         for j in range(ny):
             bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
     bm.normal_update()
-    geom = bmesh.ops.extrude_face_region(bm, geom=bm.faces[:])["geom"]
-    bmesh.ops.translate(bm, verts=[v for v in geom if isinstance(v, bmesh.types.BMVert)], vec=V((0, 0, -.006)))
-    return obj("Hide", bm, textured("M_FPI_Hide", "brown_leather", (1.0, .55, .42)))
+    top = bm.faces[:]
+    geom = bmesh.ops.extrude_face_region(bm, geom=top)["geom"]
+    bmesh.ops.translate(bm, verts=[v for v in geom if isinstance(v, bmesh.types.BMVert)], vec=V((0, 0, -.005)))
+    o = obj("Hide", bm, textured("M_FPI_Hide", "brown_leather", (1.0, .55, .42)))
+    # the side turned up is the raw inside of the skin: pale fat and membrane, leather beneath
+    o.data.materials.append(fat_m)
+    o.data.update()
+    zmid = {}
+    for poly in o.data.polygons:
+        c = poly.center; t = (c - HIDE_A).dot(HIDE_B - HIDE_A) / (HIDE_B - HIDE_A).length_squared
+        if poly.normal.z * (1 if o.data.polygons[0].normal.z > 0 else -1) > .5:
+            poly.material_index = 1
+    return o
 INCISION = E(0.0, .39, -.60)
 def incision_mesh():
-    return tube(-.17, .17, lambda t: .003 + .016 * math.sin(math.pi * t), blood_m, seg=10, bumps=.4, name="Incision")
+    # an opened slit lying on the belly: a shallow dark wound between two pale lips of fat
+    wide = lambda t: math.sin(math.pi * t) ** .7
+    wound = tube(-.16, .16, lambda t: .001 + .015 * wide(t), blood_m, seg=12, bumps=.25, name="Incision")
+    for v in wound.data.vertices: v.co.z *= .22
+    lips = []
+    for side in (-1, 1):
+        lip = tube(-.16, .16, lambda t: .0008 + .0038 * wide(t), fat_m, seg=8, bumps=.5, name="Lip")
+        for v in lip.data.vertices:
+            v.co.y += side * (.001 + .015 * wide((v.co.x + .16) / .32)); v.co.z = v.co.z * .6 + .002
+        lips.append(lip)
+    return join([wound] + lips, "Incision")
 def cord_mesh():
     bm = bmesh.new(); seg = 8; loops = []
     for i in range(241):
@@ -499,7 +526,7 @@ def clip(name, frames_keys, show, two=None, extra=None, rolls=None, loop=False):
                 fd, pd = hand_target("l", axis, Matrix.Rotation(math.radians(h["roll"]), 3, axis) @ V((.2, 1, 0)).normalized() * -1)
                 # out of reach: the hand slides along the shaft (and may rotate its elbow) until it really holds it
                 best_try = None
-                for step, dsw in [(n, d) for n in range(21) for d in (0, 20, -20, 40, -40)]:
+                for step, dsw in [(n, d) for n in range(21) for d in (0, 20, -20, 40, -40, 60, -60, 80, -80)]:
                     along = want * (1 - step * .035)
                     RH, end, centre, ang = solve("l", origin + axis * along, fd, pd, G["r"], h["sw"] + dsw)
                     rel = centre - origin; gap = (rel - axis * rel.dot(axis)).length
