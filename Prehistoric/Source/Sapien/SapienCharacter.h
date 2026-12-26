@@ -182,6 +182,33 @@ public:
 	/** G: fire from two sticks and a flint, otherwise a flint spear from one of each. */
 	void CraftByHand();
 	bool IsHolding(const TCHAR* Item) const;
+
+	// Items: picking up, equipping, using (SapienCharacterItems.cpp).
+	FString HeldItemName() const;
+	int32 CountItem(const FString& Item) const;
+	/** Hotbar first, then the pack. False if there is no room. */
+	bool AddItem(const FString& Item);
+	bool RemoveItem(const FString& Item);
+	/** Adds to the pack, or drops it at the feet if the pack is full. */
+	void GiveItem(const FString& Item);
+	void EquipSlot(int32 Slot);
+	void UseSlot(int32 Slot);
+	bool Craft(const FString& Result);
+	static TArray<TPair<FString, int32>> Recipe(const FString& Result);
+	class ASapienPickupActor* FocusedPickup() const;
+	class ASapienCampfireActor* FocusedFire() const;
+	class ASapienEntityActor* FocusedCarcass() const;
+	/** What E or left click would do now. Empty when nothing is in reach. */
+	FString FocusPrompt() const;
+	void Notify(const FString& Text);
+	FString Notice;
+	double NoticeUntil = 0.0;
+	/** Left click with the held item. Returns true if it was used up by that. */
+	bool UseHeldItem();
+	bool Butcher(class ASapienEntityActor& Carcass);
+	void Shoot(const FString& Ammo, float Speed, float Damage);
+	double NextUse = 0.0;
+	FString ShownItem;
 	/** Shows the spear in hand while it is the selected item. */
 	void UpdateHeldItem();
 	UPROPERTY() TObjectPtr<class UStaticMeshComponent> HeldMesh;
@@ -196,6 +223,8 @@ protected:
 
 	/** Called from Input Actions for looking input */
 	void LookInput(const FInputActionValue& Value);
+	/** Mouse only: scaled by the player's sensitivity setting. */
+	void MouseLookInput(const FInputActionValue& Value);
 
 	/** Handles aim inputs from either controls or UI interfaces */
 	UFUNCTION(BlueprintCallable, Category="Input")

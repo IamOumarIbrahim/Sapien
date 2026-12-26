@@ -40,6 +40,8 @@ FSapienDisplaySettings& FSapienDisplaySettings::Get()
 			GConfig->GetFloat(DisplaySection, TEXT("ShadowContrast"), S.ShadowContrast, GGameUserSettingsIni);
 			GConfig->GetFloat(DisplaySection, TEXT("HighlightContrast"), S.HighlightContrast, GGameUserSettingsIni);
 			GConfig->GetFloat(DisplaySection, TEXT("Firelight"), S.Firelight, GGameUserSettingsIni);
+			GConfig->GetFloat(DisplaySection, TEXT("MouseSensitivity"), S.MouseSensitivity, GGameUserSettingsIni);
+			S.MouseSensitivity = FMath::Clamp(S.MouseSensitivity, 0.1f, 3.f);
 			GConfig->GetInt(DisplaySection, TEXT("AntiAliasing"), S.AntiAliasing, GGameUserSettingsIni);
 		}
 		return S;
@@ -62,6 +64,7 @@ void FSapienDisplaySettings::Save() const
 	GConfig->SetFloat(DisplaySection, TEXT("ShadowContrast"), ShadowContrast, GGameUserSettingsIni);
 	GConfig->SetFloat(DisplaySection, TEXT("HighlightContrast"), HighlightContrast, GGameUserSettingsIni);
 	GConfig->SetFloat(DisplaySection, TEXT("Firelight"), Firelight, GGameUserSettingsIni);
+	GConfig->SetFloat(DisplaySection, TEXT("MouseSensitivity"), MouseSensitivity, GGameUserSettingsIni);
 	GConfig->SetInt(DisplaySection, TEXT("AntiAliasing"), AntiAliasing, GGameUserSettingsIni);
 	GConfig->Flush(false, GGameUserSettingsIni);
 }

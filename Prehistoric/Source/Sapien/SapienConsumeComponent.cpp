@@ -116,12 +116,14 @@ bool USapienConsumeComponent::Prepare()
 	return true;
 }
 
-bool USapienConsumeComponent::BeginEat()
+bool USapienConsumeComponent::BeginEat(float Food, float Gut)
 {
 	if (IsBusy() || !Prepare())
 	{
 		return false;
 	}
+	FoodScale = Food / 20.f;
+	GutScale = Gut / -8.f;
 	Begin(EAction::Eat, EatClip);
 	return true;
 }
@@ -330,9 +332,9 @@ void USapienConsumeComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	{
 		const FConsumeEvent& E = Events[NextEvent];
 		USapienAudioSubsystem::Cue(this, E.Sound, E.Volume);
-		Owner->FoodBar = FMath::Min(Owner->MaxFoodBar, Owner->FoodBar + E.Food);
+		Owner->FoodBar = FMath::Min(Owner->MaxFoodBar, Owner->FoodBar + E.Food * (Action == EAction::Eat ? FoodScale : 1.f));
 		Owner->ThirstBar = FMath::Min(Owner->MaxThirstBar, Owner->ThirstBar + E.Water);
-		Owner->GutHealthBar = FMath::Max(0.f, Owner->GutHealthBar + E.Gut);   // raw meat
+		Owner->GutHealthBar = FMath::Max(0.f, FMath::Min(100.f, Owner->GutHealthBar + E.Gut * GutScale));
 	}
 	TickHead();
 	TickDrops(DeltaTime);

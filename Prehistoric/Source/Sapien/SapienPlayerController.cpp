@@ -13,6 +13,7 @@
 #include "World/SWorldDebugPanel.h"
 #include "World/SSapienHud.h"
 #include "World/SapienViewShot.h"
+#include "World/SapienUXTest.h"
 #include "World/SapienClockSubsystem.h"
 #include "SapienCharacter.h"
 #include "UI/SSapienMenu.h"
@@ -49,9 +50,10 @@ void ASapienPlayerController::BeginPlay()
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
 			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
-			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit")) || FParse::Param(Cmd, TEXT("ConsumeTest"))
+			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit")) || FParse::Param(Cmd, TEXT("ConsumeTest")) || FParse::Param(Cmd, TEXT("SapienUXTest"))
 			|| FCString::Stristr(Cmd, TEXT("SapienView="));
 		SapienViewShot::Start(this);
+		SapienUXTest::Start(this);
 		const bool bIntro = GetWorld()->URL.HasOption(TEXT("SapienIntro")) || FParse::Param(Cmd, TEXT("SapienIntroShots"));
 		if (bIntro)
 		{
@@ -160,8 +162,7 @@ void ASapienPlayerController::ToggleDebugPanel()
 	if (DebugPanel.IsValid())
 	{
 		HideDebugPanel();
-		SetShowMouseCursor(false);
-		SetInputMode(FInputModeGameOnly());
+		RestoreInput();
 		return;
 	}
 
@@ -192,6 +193,11 @@ void ASapienPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	HideDebugPanel();
 	HideMenu();
+	if (DeathScreen.IsValid() && GetWorld()->GetGameViewport() && GetLocalPlayer())
+	{
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetForPlayer(GetLocalPlayer(), DeathScreen.ToSharedRef());
+		DeathScreen.Reset();
+	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -251,9 +257,63 @@ void ASapienPlayerController::CycleRenderDistance()
 	}
 }
 
+void ASapienPlayerController::RestoreInput()
+{
+	ASapienCharacter* Char = Cast<ASapienCharacter>(GetPawn());
+	if (DebugPanel.IsValid())
+	{
+		SetShowMouseCursor(true);
+		SetInputMode(FInputModeGameAndUI());
+	}
+	else if (Char)
+	{
+		Char->bAltHeld = false;   // its release may have gone to a menu
+		Char->UpdateCursorState();
+	}
+	else
+	{
+		SetShowMouseCursor(false);
+		SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void ASapienPlayerController::ShowDeathScreen(const FString& CauseOfDeath)
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (DeathScreen.IsValid() || !Viewport || !GetLocalPlayer()) return;
+	HideMenu();
+	HideDebugPanel();
+	TSharedRef<SSapienDeathScreen> Screen = SNew(SSapienDeathScreen)
+		.Cause(CauseOfDeath)
+		.SurvivedSeconds(GetWorld()->GetTimeSeconds())
+		.OnNewGame(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::NewGame))
+		.OnMainMenu(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::MainMenu))
+		.OnQuit(FSimpleDelegate::CreateUObject(this, &ASapienPlayerController::QuitGame));
+	DeathScreen = Screen;
+	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), Screen, 30);
+	SetPause(true);
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(Screen->GetDefaultFocus());
+	SetInputMode(Mode);
+	SetShowMouseCursor(true);
+}
+
+void ASapienPlayerController::MainMenu()
+{
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true);
+}
+
 void ASapienPlayerController::OpenPauseMenu()
 {
-	if (!Menu.IsValid() && !Intro.IsValid())
+	ASapienCharacter* Char = Cast<ASapienCharacter>(GetPawn());
+	// Escape closes the pack before it opens the menu.
+	if (Char && Char->bInventoryOpen && !DeathScreen.IsValid())
+	{
+		Char->ToggleInventory();
+		RestoreInput();
+		return;
+	}
+	if (!Menu.IsValid() && !Intro.IsValid() && !DeathScreen.IsValid())
 	{
 		SetPause(true);
 		ShowMenu(true);
@@ -266,8 +326,7 @@ void ASapienPlayerController::ResumeGame()
 	SetPause(false);
 	// Keys released while the menu had focus must not stay held.
 	FlushPressedKeys();
-	SetShowMouseCursor(false);
-	SetInputMode(FInputModeGameOnly());
+	RestoreInput();
 }
 
 void ASapienPlayerController::RestartLevel()

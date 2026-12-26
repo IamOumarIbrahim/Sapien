@@ -22,6 +22,11 @@ class SAPIEN_API ASapienPlayerController : public APlayerController
 	
 public:
 
+	/** Permadeath end screen. The game stays paused until the player leaves it. */
+	void ShowDeathScreen(const FString& CauseOfDeath);
+	void ToggleDebugPanel();
+	TSharedPtr<class SWidget> DeathScreen;
+
 	/** Constructor */
 	ASapienPlayerController();
 
@@ -59,8 +64,10 @@ protected:
 	TSharedPtr<class SWidget> DebugPanel;
 	TSharedPtr<class SWidget> HudWidget;
 
-	void ToggleDebugPanel();
 	void HideDebugPanel();
+	/** Puts the cursor back the way the open panels need it. */
+	void RestoreInput();
+	void MainMenu();
 
 	TSharedPtr<class SSapienMenu> Menu;
 
