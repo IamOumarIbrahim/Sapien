@@ -428,7 +428,10 @@ void USapienAudioSubsystem::TickAmbience(float DeltaTime, const ASapienCharacter
 	const float NearVolcano = FMath::Clamp(1.f - FVector::Dist(Here, Volcano) / 100000.f, 0.25f, 1.f);
 	Loop(TEXT("Eruption"), TEXT("eruption"), Event == ESapienEvent::VolcanoEruption ? NearVolcano : 0.f);
 
-	if (Event == ESapienEvent::VolcanoEruption && Due(TEXT("Boom"), DeltaTime, 6.f, 16.f)) Play2D(TEXT("eruption_boom"), NearVolcano, FMath::FRandRange(0.8f, 1.f));
+	if (Event == ESapienEvent::VolcanoEruption && Due(TEXT("Boom"), DeltaTime, 6.f, 16.f)) {
+		Play2D(TEXT("eruption_boom"), NearVolcano, FMath::FRandRange(0.8f, 1.f));
+		Play2D(TEXT("eruption_boom"), NearVolcano, 0.45f); // the same blast an octave down: felt more than heard
+	}
 	if ((Event == ESapienEvent::Earthquake && Due(TEXT("Slide"), DeltaTime, 3.f, 7.f)) ||
 		(Highland > 0.5f && Due(TEXT("Rockfall"), DeltaTime, 70.f, 180.f)))
 	{
@@ -438,8 +441,9 @@ void USapienAudioSubsystem::TickAmbience(float DeltaTime, const ASapienCharacter
 	if (bRain && Due(TEXT("Thunder"), DeltaTime, 18.f, 60.f))
 	{
 		const float Far = FMath::FRand();
-		ASapienWeatherFX::Flash(GetWorld(), 1.f - 0.6f * Far);
-		Delayed.Emplace(0.3f + Far * 4.f, [this, Far] { Play2D(TEXT("thunder"), 1.f - 0.6f * Far, FMath::FRandRange(0.85f, 1.05f)); });
+		const float Distance = 25000.f + Far * 135000.f;
+		ASapienWeatherFX::Flash(GetWorld(), 1.f - 0.6f * Far, Distance);
+		Delayed.Emplace(Distance / 34300.f, /* speed of sound */ [this, Far] { Play2D(TEXT("thunder"), 1.f - 0.6f * Far, FMath::FRandRange(0.85f, 1.05f)); });
 	}
 
 	// Single calls from somewhere out there. Each has a place, a direction and a distance.

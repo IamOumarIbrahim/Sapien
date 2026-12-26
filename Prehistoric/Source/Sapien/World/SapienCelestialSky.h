@@ -44,6 +44,15 @@ private:
 	UStaticMeshComponent* CoronaPlaneComp = nullptr;
 
 	UPROPERTY()
+	UStaticMeshComponent* RaysComp = nullptr;
+
+	UPROPERTY()
+	UMaterialInstanceDynamic* RaysMID = nullptr;
+
+	/** 0 to 1, eased so an eclipse never switches the light off in one frame. */
+	float SolarCover = -1.f;
+
+	UPROPERTY()
 	UStaticMeshComponent* StarDomeComp = nullptr;
 
 	UPROPERTY()

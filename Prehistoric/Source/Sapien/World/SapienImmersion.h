@@ -12,6 +12,7 @@ class UStaticMeshComponent;
 class UStaticMesh;
 class UPostProcessComponent;
 class UTexture2D;
+class UPointLightComponent;
 class ASapienBiomeWorld;
 class SSapienCaption;
 
@@ -41,6 +42,8 @@ private:
 		EShape Shape = EShape::Vapour;
 		bool bLands = false, bDown = false;
 	};
+	enum class EPrint : uint8 { Human, Hoof, Paw, Claw, Bird, Round };
+	struct FPrint { FVector2D P; float Yaw, Len, Width, Strength; EPrint Shape; };
 	struct FRock { int32 Index; FVector P, V; FRotator R, Spin; float Rest = 0.f, Half = 20.f; bool bHit = false; };
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Dome;
@@ -61,6 +64,12 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RockParts;
 	UPROPERTY() TObjectPtr<UTexture2D> TrackTexture;
 
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Birds;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> FlyLights;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Debris;
+	UPROPERTY() TObjectPtr<UStaticMesh> LogMesh;
+	TArray<FPrint> Prints;
+	float Mist = 0.f, Flock = 0.f;
 	TSharedPtr<SSapienCaption> Caption;
 	TArray<FBit> Bits;
 	TArray<FRock> Rocks;
@@ -82,6 +91,11 @@ private:
 	void DrawBits(float DeltaSeconds, ASapienBiomeWorld& Land, const FRotator& Look, float Light);
 	void Quake(float DeltaSeconds, bool bShaking, ASapienBiomeWorld& Land, const FVector& Eye);
 	void Walk(float DeltaSeconds, float SnowNow, ASapienBiomeWorld& Land, class ASapienCharacter* Player);
-	void Stamp(const FVector& At, float Yaw, float PrintLen, float Width);
+	void Stamp(const FVector& At, float Yaw, float PrintLen, float Width, EPrint Shape = EPrint::Human);
+	void Press(const FPrint& Print);
+	void Redraw();
+	void FlyBirds(float DeltaSeconds, const FSapienClock& Clock, const FVector& Eye, float Day);
+	void LightFireflies(const FVector& Eye);
+	void Float(const FSapienClock& Clock, ASapienBiomeWorld& Land, const FVector& Eye);
 	void Recentre(const FVector& Eye);
 };

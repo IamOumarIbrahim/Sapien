@@ -32,7 +32,11 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** A lightning flash. The audio subsystem calls this and plays the thunder after it. */
-	static void Flash(const UWorld* World, float Strength);
+	static void Flash(const UWorld* World, float Strength, float DistanceCm = 40000.f);
+	/** How far off the current bolt is, so what is drawn matches when the thunder arrives. */
+	float GetFlashDistance() const { return FlashDistance; }
+	/** Ground wind of a sand or snow storm in cm/s, gusts included; zero in ordinary weather. Read-only for movement. */
+	FVector GetStormWindVelocity() const { return StormWind; }
 
 	/** What is falling and lying right now, for the immersion layer. */
 	float GetRain() const { return RainNow; }
@@ -42,7 +46,14 @@ public:
 	float GetWetness() const { return Wetness; }
 	float GetSnowCover() const { return SnowCover; }
 	/** Brightness of the lightning flash this frame, 0 when dark. */
-	float GetFlash() const { return FlashLeft > 0.32f || (FlashLeft > 0.08f && FlashLeft < 0.2f) ? FlashStrength : 0.f; }
+	float GetFlash() const
+	{
+		// stepped leader, main stroke, a dark gap, then a weaker re-strike: under a quarter second in all
+		if (FlashLeft <= 0.f) return 0.f;
+		const float Age = FlashTime - FlashLeft;
+		const float Level = Age < 0.02f ? 0.45f : Age < 0.035f ? 0.f : Age < 0.085f ? 1.f : Age < 0.14f ? 0.f : Age < 0.17f ? 0.65f : Age < 0.19f ? 0.f : Age < 0.215f ? 0.35f : 0.f;
+		return Level * FlashStrength;
+	}
 
 private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> FallMaterial;
@@ -65,6 +76,13 @@ private:
 	UPROPERTY() TObjectPtr<UDirectionalLightComponent> Lightning;
 	UPROPERTY() TObjectPtr<UPointLightComponent> Crater;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Plume;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> PlumeMID;
+	UPROPERTY() TObjectPtr<UMaterialInterface> PlumeMaterial;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Cinders;
+
+	static constexpr float FlashTime = 0.24f;
+	float FlashDistance = 40000.f, DroughtNow = 0.f;
+	FVector StormWind = FVector::ZeroVector;
 
 	TMap<TWeakObjectPtr<ASapienCampfireActor>, TWeakObjectPtr<UPointLightComponent>> Fires;
 

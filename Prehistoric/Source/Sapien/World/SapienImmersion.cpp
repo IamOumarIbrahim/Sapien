@@ -1,11 +1,15 @@
 #include "World/SapienImmersion.h"
 #include "World/SapienClockSubsystem.h"
+#include "World/SapienWeatherFX.h"
+#include "World/SapienCelestialSky.h"
+#include "World/SapienBiomeWorld.h"
 #include "World/SapienTerrainGen.h"
 #include "Tutorial/SSapienCaption.h"
 #include "Entities/SapienEntityActor.h"
 #include "SapienCharacter.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/PostProcessComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
@@ -68,6 +72,8 @@ ASapienImmersion::ASapienImmersion()
 	SplashMaterial = Splash_.Object;
 	LensMaterial = Lens_.Object;
 	RockMesh = Rock.Object;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Log(TEXT("/Game/Environment/PropsRealistic/dead_tree_trunk/dead_tree_trunk_1k/StaticMeshes/dead_tree_trunk_1k.dead_tree_trunk_1k"));
+	LogMesh = Log.Object;
 
 	Dome = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StormSky"));
 	Dome->SetupAttachment(RootComponent);
@@ -114,6 +120,20 @@ void ASapienImmersion::BeginPlay()
 	Splash = Make(TEXT("Splashes"), SplashMID);
 	Splash->SetVisibility(false);
 
+	Birds = Make(TEXT("Birds"), SoftMaterial);
+	for (int32 i = 0; i < 6; ++i)
+	{
+		UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+		Light->SetupAttachment(RootComponent);
+		Light->SetUsingAbsoluteLocation(true);
+		Light->SetIntensityUnits(ELightUnits::Candelas);
+		Light->SetAttenuationRadius(260.f);
+		Light->SetLightColor(FLinearColor(1.f, 0.78f, 0.22f));
+		Light->SetCastShadows(false);
+		Light->RegisterComponent();
+		Light->SetVisibility(false);
+		FlyLights.Add(Light);
+	}
 	Tracks.SetNumZeroed(TrackPx * TrackPx * 4);
 	TrackTexture = UTexture2D::CreateTransient(TrackPx, TrackPx, PF_B8G8R8A8);
 	TrackTexture->SRGB = false;
@@ -187,7 +207,8 @@ void ASapienImmersion::Announce(const FSapienClock& Clock)
 void ASapienImmersion::Strike(const FVector& Eye, ASapienBiomeWorld& Land)
 {
 	const float Angle = FMath::FRandRange(0.f, 2.f * PI);
-	const float Far = FMath::FRandRange(25000.f, 90000.f);
+	float Far = 40000.f;
+	if (TActorIterator<ASapienWeatherFX> It{ GetWorld() }) Far = It->GetFlashDistance();
 	FVector Foot = Eye + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Far;
 	Foot.Z = FMath::Max(0.f, Land.GetTerrainHeightAt(Foot.X, Foot.Y));
 	const FVector Top = Foot + FVector(FMath::FRandRange(-8000.f, 8000.f), FMath::FRandRange(-8000.f, 8000.f), 45000.f);
@@ -305,7 +326,7 @@ void ASapienImmersion::Emit(float DeltaSeconds, const FSapienClock& Clock, ASapi
 		Bits.Add(B);
 	}
 	const bool bDusk = Clock.GetGameHour() > 18.2 || Clock.GetGameHour() < 4.5;
-	if (Season == ESapienSeason::Summer && bCalm && bDusk && C.Desert < 0.4f && C.Snow < 0.2f && FMath::FRand() < 0.7f)
+	if ((Season == ESapienSeason::Summer || (Season == ESapienSeason::Spring && Trees > 0.35f)) && bCalm && bDusk && C.Desert < 0.4f && C.Snow < 0.2f && FMath::FRand() < 0.35f + 0.5f * Trees)
 	{
 		FBit B;
 		B.P = Around(300.f, 1800.f) + FVector(0, 0, FMath::FRandRange(30.f, 180.f));
@@ -394,14 +415,44 @@ void ASapienImmersion::Quake(float DeltaSeconds, bool bShaking, ASapienBiomeWorl
 		const float Scale = Size / FMath::Max(1.f, RockMesh->GetBounds().BoxExtent.GetMax() * 2.f);
 		RockParts[Index]->SetWorldScale3D(FVector(Scale));
 		RockParts[Index]->SetVisibility(true);
-		const FVector2D Off = FVector2D(FMath::VRand()).GetSafeNormal() * FMath::FRandRange(150.f, 1800.f);
+		// stones only come off something: a steep face, or rock overhead
 		FRock R{ Index };
-		R.P = Eye + FVector(Off.X, Off.Y, FMath::FRandRange(500.f, 1100.f));
-		R.V = FVector(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(-90.f, 90.f), 0.f);
+		bool bSource = false;
+		for (int32 Try = 0; Try < 24 && !bSource; ++Try)
+		{
+			const FVector2D Off = FVector2D(FMath::VRand()).GetSafeNormal() * FMath::FRandRange(150.f, 3000.f);
+			const float X = Eye.X + Off.X, Y = Eye.Y + Off.Y;
+			const float Z = Land.GetTerrainHeightAt(X, Y);
+			const FVector2D Grad((Land.GetTerrainHeightAt(X + 100.f, Y) - Land.GetTerrainHeightAt(X - 100.f, Y)) / 200.f,
+				(Land.GetTerrainHeightAt(X, Y + 100.f) - Land.GetTerrainHeightAt(X, Y - 100.f)) / 200.f);
+			if (Grad.Size() > 0.9f) // steeper than about 42 degrees
+			{
+				const FVector2D Down = -Grad.GetSafeNormal();
+				R.P = FVector(X, Y, Z + 40.f);
+				R.V = FVector(Down.X * 180.f, Down.Y * 180.f, 30.f);
+				bSource = true;
+			}
+			else
+			{
+				FHitResult Hit;
+				const FVector From(X, Y, FMath::Max(Z + 150.f, Eye.Z));
+				if (GetWorld()->LineTraceSingleByObjectType(Hit, From, From + FVector(0, 0, 1500.f), FCollisionObjectQueryParams(ECC_WorldStatic)))
+				{
+					const FString On = GetNameSafe(Hit.GetComponent());
+					if (On.StartsWith(TEXT("Outcrop")) || On.StartsWith(TEXT("Talus")) || On.Contains(TEXT("Cave")))
+					{
+						R.P = Hit.ImpactPoint - FVector(0, 0, 45.f);
+						R.V = FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), 0.f);
+						bSource = true;
+					}
+				}
+			}
+		}
+		if (!bSource) { RockParts[Index]->SetVisibility(false); }
 		R.R = FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0.f);
 		R.Spin = FRotator(FMath::FRandRange(-220.f, 220.f), FMath::FRandRange(-220.f, 220.f), 0.f);
 		R.Half = RockMesh->GetBounds().BoxExtent.Z * Scale * 0.8f;
-		Rocks.Add(R);
+		if (bSource) Rocks.Add(R);
 	}
 	ASapienCharacter* Player = Cast<ASapienCharacter>(GetWorld()->GetFirstPlayerController()->GetPawn());
 	for (int32 i = Rocks.Num() - 1; i >= 0; --i)
@@ -422,7 +473,14 @@ void ASapienImmersion::Quake(float DeltaSeconds, bool bShaking, ASapienBiomeWorl
 			if (R.P.Z - R.Half <= Ground)
 			{
 				R.P.Z = Ground + R.Half;
-				if (R.V.Z < -350.f) { R.V = FVector(R.V.X * 0.5f, R.V.Y * 0.5f, -R.V.Z * 0.22f); R.Spin *= 0.4f; }
+				const FVector2D Grad((Land.GetTerrainHeightAt(R.P.X + 50.f, R.P.Y) - Land.GetTerrainHeightAt(R.P.X - 50.f, R.P.Y)) / 100.f,
+					(Land.GetTerrainHeightAt(R.P.X, R.P.Y + 50.f) - Land.GetTerrainHeightAt(R.P.X, R.P.Y - 50.f)) / 100.f);
+				if (Grad.Size() > 0.55f) // too steep to stop on: skip and tumble on downhill
+				{
+					const FVector2D Down = -Grad.GetSafeNormal();
+					R.V = FVector(Down.X * 320.f, Down.Y * 320.f, FMath::Min(220.f, -R.V.Z * 0.22f + 90.f));
+				}
+				else if (R.V.Z < -350.f) { R.V = FVector(R.V.X * 0.5f, R.V.Y * 0.5f, -R.V.Z * 0.22f); R.Spin *= 0.4f; }
 				else R.Rest = 0.001f;
 				for (int32 k = 0; k < 5; ++k)
 				{
@@ -448,48 +506,90 @@ void ASapienImmersion::Recentre(const FVector& Eye)
 	const FVector2D Centre = TrackOrigin + FVector2D(TrackCm * 0.5f);
 	if (!bFirstTick && FVector2D::Distance(Centre, FVector2D(Eye)) < 1200.f) return;
 	const float Texel = TrackCm / TrackPx;
-	const FVector2D Want(FMath::GridSnap(Eye.X - TrackCm * 0.5f, Texel), FMath::GridSnap(Eye.Y - TrackCm * 0.5f, Texel));
-	const int32 Dx = FMath::RoundToInt((Want.X - TrackOrigin.X) / Texel), Dy = FMath::RoundToInt((Want.Y - TrackOrigin.Y) / Texel);
-	TArray<uint8> Old = Tracks;
+	TrackOrigin = FVector2D(FMath::GridSnap(Eye.X - TrackCm * 0.5f, Texel), FMath::GridSnap(Eye.Y - TrackCm * 0.5f, Texel));
+	Redraw();
+}
+
+void ASapienImmersion::Redraw()
+{
 	FMemory::Memzero(Tracks.GetData(), Tracks.Num());
-	if (!bFirstTick)
-	{
-		for (int32 y = FMath::Max(0, -Dy); y < FMath::Min(TrackPx, TrackPx - Dy); ++y)
-		{
-			const int32 X0 = FMath::Max(0, -Dx), X1 = FMath::Min(TrackPx, TrackPx - Dx);
-			if (X1 > X0) FMemory::Memcpy(&Tracks[(y * TrackPx + X0) * 4], &Old[((y + Dy) * TrackPx + X0 + Dx) * 4], (X1 - X0) * 4);
-		}
-	}
-	TrackOrigin = Want;
+	for (const FPrint& Print : Prints) Press(Print);
 	bTracksDirty = true;
 }
 
-/** One print: a soft oval, deepest in the middle, long axis along Yaw. */
-void ASapienImmersion::Stamp(const FVector& At, float Yaw, float PrintLen, float Width)
+void ASapienImmersion::Stamp(const FVector& At, float Yaw, float PrintLen, float Width, EPrint Shape)
+{
+	if (Prints.Num() >= 4000) Prints.RemoveAt(0, 400);
+	Prints.Add({ FVector2D(At), Yaw, PrintLen, Width, 1.f, Shape });
+	Press(Prints.Last());
+	bTracksDirty = true;
+}
+
+/** One print. In its own frame u runs forward and v sideways, both -1 to 1. */
+void ASapienImmersion::Press(const FPrint& Print)
 {
 	const float Texel = TrackCm / TrackPx;
-	const FVector2D Mid((At.X - TrackOrigin.X) / Texel, (At.Y - TrackOrigin.Y) / Texel);
-	const float Hl = PrintLen * 0.5f / Texel, Hw = Width * 0.5f / Texel;
-	const float Cs = FMath::Cos(FMath::DegreesToRadians(Yaw)), Sn = FMath::Sin(FMath::DegreesToRadians(Yaw));
-	const int32 R = FMath::CeilToInt(Hl) + 1;
+	const FVector2D Mid = (Print.P - TrackOrigin) / Texel;
+	const float Hl = FMath::Max(Print.Len * 0.5f / Texel, 1.2f), Hw = FMath::Max(Print.Width * 0.5f / Texel, 1.2f);
+	const float Cs = FMath::Cos(FMath::DegreesToRadians(Print.Yaw)), Sn = FMath::Sin(FMath::DegreesToRadians(Print.Yaw));
+	const int32 R = FMath::CeilToInt(FMath::Max(Hl, Hw)) + 1;
+	if (Mid.X < -R || Mid.Y < -R || Mid.X > TrackPx + R || Mid.Y > TrackPx + R) return;
+	auto Blob = [](float U, float V, float Cu, float Cv, float Ru, float Rv)
+	{
+		return FMath::Clamp((1.25f - FMath::Sqrt(FMath::Square((U - Cu) / Ru) + FMath::Square((V - Cv) / Rv))) * 2.f, 0.f, 1.f);
+	};
 	for (int32 y = FMath::FloorToInt(Mid.Y) - R; y <= FMath::FloorToInt(Mid.Y) + R; ++y)
 	{
 		for (int32 x = FMath::FloorToInt(Mid.X) - R; x <= FMath::FloorToInt(Mid.X) + R; ++x)
 		{
 			if (x < 0 || y < 0 || x >= TrackPx || y >= TrackPx) continue;
 			const float Px = x + 0.5f - Mid.X, Py = y + 0.5f - Mid.Y;
-			const float Along = (Px * Cs + Py * Sn) / Hl, Across = (-Px * Sn + Py * Cs) / Hw;
-			const uint8 V = static_cast<uint8>(255.f * FMath::Clamp((1.25f - FMath::Sqrt(Along * Along + Across * Across)) * 2.f, 0.f, 1.f));
+			const float U = (Px * Cs + Py * Sn) / Hl, V = (-Px * Sn + Py * Cs) / Hw;
+			float D = 0.f;
+			switch (Print.Shape)
+			{
+			case EPrint::Human:
+			case EPrint::Round: D = Blob(U, V, 0.f, 0.f, 1.f, 1.f); break;
+			case EPrint::Hoof: // two cloven halves
+				D = FMath::Max(Blob(U, V, 0.f, -0.45f, 0.95f, 0.38f), Blob(U, V, 0.f, 0.45f, 0.95f, 0.38f)); break;
+			case EPrint::Paw:
+			case EPrint::Claw: // heel pad and four toes, claw points ahead of them
+				D = Blob(U, V, -0.4f, 0.f, 0.45f, 0.6f);
+				for (int32 t = 0; t < 4; ++t)
+				{
+					const float Tv = -0.66f + 0.44f * t, Tu = (t == 0 || t == 3) ? 0.2f : 0.45f;
+					D = FMath::Max(D, Blob(U, V, Tu, Tv, 0.22f, 0.2f));
+					if (Print.Shape == EPrint::Claw) D = FMath::Max(D, Blob(U, V, Tu + 0.42f, Tv, 0.14f, 0.09f));
+				}
+				break;
+			case EPrint::Bird: // three toes forward, one back
+				D = FMath::Max(Blob(U, V, 0.4f, 0.f, 0.6f, 0.13f), Blob(U, V, -0.45f, 0.f, 0.35f, 0.12f));
+				D = FMath::Max(D, Blob(U, V - 0.75f * U, 0.3f, 0.f, 0.55f, 0.16f));
+				D = FMath::Max(D, Blob(U, V + 0.75f * U, 0.3f, 0.f, 0.55f, 0.16f));
+				break;
+			}
+			const uint8 Value = static_cast<uint8>(255.f * D * Print.Strength);
 			uint8* Pixel = &Tracks[(y * TrackPx + x) * 4];
-			if (V > Pixel[2]) Pixel[0] = Pixel[1] = Pixel[2] = V;
+			if (Value > Pixel[2]) Pixel[0] = Pixel[1] = Pixel[2] = Value;
 		}
 	}
-	bTracksDirty = true;
 }
 
 void ASapienImmersion::Walk(float DeltaSeconds, float SnowNow, ASapienBiomeWorld& Land, ASapienCharacter* Player)
 {
-	auto Step = [&](AActor* Who, float Stride, float Side, float PrintLen, float Width)
+	float Wet = 0.f, SnowCover = 0.f, Rain = 0.f;
+	if (TActorIterator<ASapienWeatherFX> It{ GetWorld() }) { Wet = It->GetWetness(); SnowCover = It->GetSnowCover(); Rain = It->GetRain(); }
+	// only snow, mud and wet sand hold a print
+	auto Soft_ = [&](const FVector& At)
+	{
+		namespace T = SapienTerrain;
+		const int32 I = FMath::Clamp(FMath::RoundToInt((At.X * 0.01f - T::X0) / T::Step), 0, T::NX - 1);
+		const int32 J = FMath::Clamp(FMath::RoundToInt((At.Y * 0.01f - T::Y0) / T::Step), 0, T::NY - 1);
+		const T::Vertex& V = T::Get().Inner.At(I, J);
+		if (V.Rock > 0.5f || V.Ice > 0.5f) return false;
+		return V.Snow > 0.3f || SnowCover > 0.25f || V.Wet > 0.4f || Wet > 0.35f;
+	};
+	auto Step = [&](AActor* Who, float Stride, float Side, float PrintLen, float Width, EPrint Shape)
 	{
 		const FVector At = Who->GetActorLocation();
 		TPair<FVector, bool>* Last = Walkers.Find(Who);
@@ -497,24 +597,50 @@ void ASapienImmersion::Walk(float DeltaSeconds, float SnowNow, ASapienBiomeWorld
 		const FVector Move = At - Last->Key;
 		if (Move.Size2D() < Stride) return;
 		const float Yaw = Move.Rotation().Yaw;
-		if (Move.Size2D() < Stride * 4.f) Stamp(At + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(0.f, Last->Value ? Side : -Side, 0.f)), Yaw, PrintLen, Width);
+		const FVector Foot = At + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(0.f, Last->Value ? Side : -Side, 0.f));
+		if (Move.Size2D() < Stride * 4.f && Soft_(Foot)) Stamp(Foot, Yaw, PrintLen, Width, Shape);
 		*Last = { At, !Last->Value };
 	};
-	if (Player && !Player->IsFlyModeEnabled() && !Player->GetCharacterMovement()->IsFalling()) Step(Player, 68.f, 12.f, 29.f, 14.f);
+	if (Player && !Player->IsFlyModeEnabled() && !Player->GetCharacterMovement()->IsFalling()) Step(Player, 68.f, 12.f, 29.f, 14.f, EPrint::Human);
+	const FVector2D Centre = TrackOrigin + FVector2D(TrackCm * 0.5f);
 	for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
 	{
-		if (It->IsAlive() && FVector::DistSquared2D(It->GetActorLocation(), TrackOrigin.X * FVector::ForwardVector + TrackOrigin.Y * FVector::RightVector + FVector(TrackCm, TrackCm, 0.f) * 0.5f) < FMath::Square(2200.f))
-		{
-			Step(*It, 45.f, 11.f, 13.f, 11.f);
+		const FVector At = It->GetActorLocation();
+		if (!It->IsAlive() || FVector2D::DistSquared(FVector2D(At), Centre) > FMath::Square(3500.f)) continue;
+		if (At.Z - Land.GetTerrainHeightAt(At.X, At.Y) > 60.f) continue; // on the wing
+		using ET = ESapienEntityType;
+		switch (It->GetType())
+		{ //                        stride side length width
+		case ET::Deer:          Step(*It, 55.f, 11.f, 12.f, 10.f, EPrint::Hoof); break;
+		case ET::Ibex:          Step(*It, 48.f, 10.f, 11.f, 10.f, EPrint::Hoof); break;
+		case ET::Boar:          Step(*It, 42.f, 12.f, 12.f, 11.f, EPrint::Hoof); break;
+		case ET::Dog:           Step(*It, 45.f, 9.f, 11.f, 10.f, EPrint::Claw); break;
+		case ET::Wolf:          Step(*It, 60.f, 11.f, 15.f, 13.f, EPrint::Claw); break;
+		case ET::CaveHyena:     Step(*It, 58.f, 13.f, 15.f, 14.f, EPrint::Claw); break;
+		case ET::CaveBear:      Step(*It, 75.f, 24.f, 34.f, 24.f, EPrint::Claw); break;
+		case ET::CaveLion:
+		case ET::SabertoothCat: Step(*It, 75.f, 16.f, 20.f, 20.f, EPrint::Paw); break;
+		case ET::WoollyMammoth: Step(*It, 130.f, 48.f, 48.f, 46.f, EPrint::Round); break;
+		case ET::Hare:          Step(*It, 40.f, 6.f, 12.f, 6.f, EPrint::Paw); break;
+		case ET::Porcupine:     Step(*It, 25.f, 7.f, 9.f, 8.f, EPrint::Claw); break;
+		case ET::Crocodile:     Step(*It, 45.f, 26.f, 20.f, 16.f, EPrint::Claw); break;
+		case ET::Turtle:        Step(*It, 18.f, 14.f, 9.f, 9.f, EPrint::Round); break;
+		case ET::Goose:         Step(*It, 26.f, 7.f, 11.f, 10.f, EPrint::Bird); break;
+		case ET::Crow:          Step(*It, 18.f, 5.f, 9.f, 8.f, EPrint::Bird); break;
+		default: break;
 		}
 	}
-	// falling snow slowly fills the prints in
-	if (SnowNow > 0.1f && (TrackFade -= DeltaSeconds) <= 0.f)
+	// fresh snow fills the prints and rain washes them out
+	const float Wash = (SnowNow > 0.1f ? 0.04f * SnowNow : 0.f) + (Rain > 0.1f ? 0.02f * Rain : 0.f);
+	if ((TrackFade -= DeltaSeconds) <= 0.f)
 	{
 		TrackFade = 3.f;
-		const uint8 Fill = static_cast<uint8>(1.f + 8.f * SnowNow);
-		for (uint8& V : Tracks) V = V > Fill ? V - Fill : 0;
-		bTracksDirty = true;
+		if (Wash > 0.f && !Prints.IsEmpty())
+		{
+			for (FPrint& Print : Prints) Print.Strength -= Wash;
+			Prints.RemoveAll([](const FPrint& Print) { return Print.Strength <= 0.05f; });
+			Redraw();
+		}
 	}
 	if (bTracksDirty && TrackTexture && TrackTexture->GetResource())
 	{
@@ -529,6 +655,90 @@ void ASapienImmersion::Walk(float DeltaSeconds, float SnowNow, ASapienBiomeWorld
 	{
 		M->SetTextureParameterValue(TEXT("Tracks"), TrackTexture);
 		M->SetVectorParameterValue(TEXT("TrackRect"), FLinearColor(TrackOrigin.X, TrackOrigin.Y, 1.f / TrackCm, 0.f));
+	}
+}
+
+/** Small flocks wheeling high up, with a few broad-winged raptors riding the thermals. */
+void ASapienImmersion::FlyBirds(float DeltaSeconds, const FSapienClock& Clock, const FVector& Eye, float Day)
+{
+	const bool bFair = Clock.CurrentEvent == ESapienEvent::None && Clock.Omen == ESapienEvent::None && Day > 0.35f
+		&& Clock.Weather != EWeatherType::Rain && Clock.Weather != EWeatherType::Snow && Clock.Weather != EWeatherType::Foggy;
+	Flock = bFirstTick ? (bFair ? 1.f : 0.f) : FMath::FInterpConstantTo(Flock, bFair ? 1.f : 0.f, DeltaSeconds, 0.2f);
+	const float Now = GetWorld()->GetTimeSeconds();
+	FQuads Q;
+	for (int32 i = 0; Flock > 0.01f && i < 25; ++i)
+	{
+		const bool bRaptor = i >= 22;
+		const int32 Group = bRaptor ? 2 + i - 22 : i / 11;
+		const float Radius = 2600.f + 1300.f * Group;
+		const float Turn = Now * (bRaptor ? 0.07f : 0.16f) * (Group % 2 ? 1.f : -1.f) + Group * 2.1f - (bRaptor ? 0.f : (i % 11) * 0.035f);
+		// circles drift round a slowly moving point, so they are not tied to the camera
+		const FVector Hub(FMath::GridSnap(Eye.X, 20000.f) + 2500.f * FMath::Sin(Group * 4.f), FMath::GridSnap(Eye.Y, 20000.f) + 2500.f * FMath::Cos(Group * 3.f), Eye.Z + 2200.f + 500.f * Group);
+		const float Jitter = bRaptor ? 0.f : 1.f;
+		const FVector P = Hub + FVector(FMath::Cos(Turn) * (Radius + Jitter * 190.f * FMath::Sin(i * 7.f)), FMath::Sin(Turn) * (Radius + Jitter * 190.f * FMath::Cos(i * 5.f)), Jitter * 120.f * FMath::Sin(Now * 0.8f + i));
+		const float Size = bRaptor ? 95.f : 34.f;
+		const FVector Fwd = FVector(-FMath::Sin(Turn), FMath::Cos(Turn), 0.f) * (Group % 2 ? 1.f : -1.f);
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd) * Size;
+		const float Beat = bRaptor ? 0.12f * FMath::Sin(Now * 0.9f + i) : 0.5f * FMath::Sin(Now * 11.f + i * 1.7f);
+		const FVector Tip(0.f, 0.f, Beat * Size);
+		Q.Add(P - Fwd * Size * 0.5f - Right + Tip, P - Fwd * Size * 0.5f + Right + Tip, P + Fwd * Size * 0.5f + Right + Tip, P + Fwd * Size * 0.5f - Right + Tip,
+			FVector2D(4.f, bRaptor ? 1.f : 0.f), FLinearColor(0.012f, 0.010f, 0.009f, 0.95f * Flock));
+	}
+	Q.Commit(Birds);
+}
+
+/** The six nearest fireflies also light the leaves round them. */
+void ASapienImmersion::LightFireflies(const FVector& Eye)
+{
+	TArray<const FBit*> Flies;
+	for (const FBit& B : Bits) if (B.Shape == EShape::Glow) Flies.Add(&B);
+	Flies.Sort([&Eye](const FBit& A, const FBit& B) { return FVector::DistSquared(A.P, Eye) < FVector::DistSquared(B.P, Eye); });
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (int32 i = 0; i < FlyLights.Num(); ++i)
+	{
+		const bool bLit = Flies.IsValidIndex(i);
+		FlyLights[i]->SetVisibility(bLit);
+		if (!bLit) continue;
+		const FBit& B = *Flies[i];
+		FlyLights[i]->SetWorldLocation(B.P);
+		FlyLights[i]->SetIntensity(0.35f * FMath::Max(0.f, FMath::Sin((Now * 2.3f + B.Seed * 37.f) * 1.3f)) * FMath::Min3(1.f, B.Age, B.Life - B.Age));
+	}
+}
+
+/** Drowned timber riding the flood water. */
+void ASapienImmersion::Float(const FSapienClock& Clock, ASapienBiomeWorld& Land, const FVector& Eye)
+{
+	namespace T = SapienTerrain;
+	const bool bFlood = Clock.CurrentEvent == ESapienEvent::Flood && LogMesh;
+	while (bFlood && Debris.Num() < 28)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetupAttachment(RootComponent);
+		Part->SetUsingAbsoluteLocation(true);
+		Part->SetUsingAbsoluteRotation(true);
+		Part->SetStaticMesh(LogMesh);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->RegisterComponent();
+		Part->SetWorldScale3D(FVector(FMath::FRandRange(0.35f, 1.f)));
+		Debris.Add(Part);
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	for (int32 i = 0; i < Debris.Num(); ++i)
+	{
+		FRandomStream Rng(i * 977 + 13);
+		// fixed lanes in a 60 m tile that wraps round the player, drifting with the current
+		const float Span = 6000.f;
+		float X = Rng.FRand() * Span + Now * 90.f, Y = Rng.FRand() * Span + Now * 35.f;
+		X = Eye.X + FMath::Fmod(FMath::Fmod(X - Eye.X, Span) + Span, Span) - Span * 0.5f;
+		Y = Eye.Y + FMath::Fmod(FMath::Fmod(Y - Eye.Y, Span) + Span, Span) - Span * 0.5f;
+		const int32 I = FMath::Clamp(FMath::RoundToInt((X * 0.01f - T::X0) / T::Step), 0, T::NX - 1);
+		const int32 J = FMath::Clamp(FMath::RoundToInt((Y * 0.01f - T::Y0) / T::Step), 0, T::NY - 1);
+		const float Water = T::Get().Inner.At(I, J).Water;
+		const float Surface = Water * 100.f + 130.f;
+		const bool bAfloat = bFlood && Water > T::NoWater + 1.f && Land.GetTerrainHeightAt(X, Y) < Surface - 25.f;
+		Debris[i]->SetVisibility(bAfloat);
+		if (bAfloat) Debris[i]->SetWorldLocationAndRotation(FVector(X, Y, Surface - 8.f + 5.f * FMath::Sin(Now * 1.6f + i)),
+			FRotator(4.f * FMath::Sin(Now + i), Rng.FRand() * 360.f + Now * 3.f, 5.f * FMath::Sin(Now * 1.3f + i)));
 	}
 }
 
@@ -576,6 +786,7 @@ void ASapienImmersion::Tick(float DeltaSeconds)
 	if (DomeMID)
 	{
 		FLinearColor Tint = FMath::Lerp(FLinearColor(0.004f, 0.006f, 0.011f), FLinearColor(0.20f, 0.22f, 0.26f), Day);
+		Tint *= FMath::Lerp(1.f, 0.55f, Rain);
 		if (Snow > 0.2f) Tint = FMath::Lerp(Tint, Tint * FLinearColor(1.6f, 1.65f, 1.7f), Snow);
 		Tint = FMath::Lerp(Tint, FLinearColor(0.30f, 0.17f, 0.07f) * FMath::Max(Day, 0.04f), Weather->GetDust());
 		Tint = FMath::Lerp(Tint, FLinearColor(0.035f, 0.028f, 0.026f) * FMath::Max(Day, 0.15f), Weather->GetAsh());
@@ -606,18 +817,23 @@ void ASapienImmersion::Tick(float DeltaSeconds)
 		const float Drops = Rain * (0.25f + 0.75f * Up);
 		const float Grit = FMath::Max(Weather->GetDust(), Weather->GetAsh() * 0.6f);
 		LensMID->SetScalarParameterValue(TEXT("Drops"), Drops);
+		Mist = bFirstTick ? Rain * 0.7f : FMath::FInterpConstantTo(Mist, Rain, DeltaSeconds, Rain > Mist ? 0.06f : 0.12f);
+		LensMID->SetScalarParameterValue(TEXT("Mist"), Mist);
 		LensMID->SetScalarParameterValue(TEXT("Frost"), Frost);
 		LensMID->SetScalarParameterValue(TEXT("Grit"), Grit);
 		LensMID->SetScalarParameterValue(TEXT("Lum"), FMath::Lerp(0.05f, 0.7f, Day));
 		LensMID->SetVectorParameterValue(TEXT("GritColor"), Weather->GetAsh() > Weather->GetDust() ? FLinearColor(0.04f, 0.035f, 0.033f) : FLinearColor(0.34f, 0.19f, 0.08f));
 		Lens->Settings.WeightedBlendables.Array.Reset();
-		if (Drops + Frost + Grit > 0.02f) Lens->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, LensMID));
+		if (Drops + Frost + Grit + Mist > 0.02f) Lens->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, LensMID));
 	}
 
 	// ------------------------------------------------------------ air, ground
 	Emit(DeltaSeconds, Clock, *Land, Eye, Look);
 	Quake(DeltaSeconds, Clock.CurrentEvent == ESapienEvent::Earthquake, *Land, Eye);
 	DrawBits(DeltaSeconds, *Land, Look, FMath::Lerp(0.05f, 1.f, Day) * (1.f - 0.6f * Clock.Overcast));
+	LightFireflies(Eye);
+	FlyBirds(DeltaSeconds, Clock, Eye, Day);
+	Float(Clock, *Land, Eye);
 
 	Recentre(Eye);
 	// visual checks: -SapienTracks lays a walked trail in front of the player
@@ -627,6 +843,10 @@ void ASapienImmersion::Tick(float DeltaSeconds)
 		for (int32 i = 0; i < 24; ++i)
 		{
 			Stamp(Eye + Ahead.RotateVector(FVector(150.f + i * 45.f, (i % 2 ? 13.f : -13.f) + 60.f * FMath::Sin(i * 0.2f), 0.f)), Look.Yaw + 6.f, 29.f, 14.f);
+			for (int32 k = 1; k < 5; ++k)
+			{
+				Stamp(Eye + Ahead.RotateVector(FVector(150.f + i * 45.f, k * 55.f - 30.f * (i % 2), 0.f)), Look.Yaw, k == 4 ? 34.f : 16.f, k == 4 ? 26.f : 14.f, static_cast<EPrint>(k));
+			}
 		}
 	}
 	Walk(DeltaSeconds, Snow, *Land, Player);
