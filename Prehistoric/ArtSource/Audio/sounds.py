@@ -97,5 +97,11 @@ SOUNDS = {
  "pickup":          ("shot",3,"pick up stick wood",0.2,3),
  "inventory":       ("shot",3,"leather bag rustle",0.3,3),
  "craft":           ("shot",3,"wood carving knocking sticks",0.5,6),
+ "eat_tear":        ("shot",3,"meat rip",0.2,30),
+ "eat_chew":        ("shot",4,"chewing meat mouth",0.2,30),
+ "swallow":         ("shot",2,"swallow gulp throat",0.1,4),
+ "water_scoop":     ("shot",3,"hand water splash small",0.3,10),
+ "drink_sip":       ("shot",3,"drinking water",0.3,8),
+ "water_drip":      ("shot",3,"dripping water",0.3,30),
  "fire_start":      ("shot",2,"fire ignite whoosh wood",0.8,8),
 }

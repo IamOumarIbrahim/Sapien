@@ -6,6 +6,7 @@
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienWeatherFX.h"
 #include "World/SapienTerrainGen.h"
+#include "Lab/SapienModelLab.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -36,7 +37,8 @@ namespace
 		TEXT("step_grass"), TEXT("step_leaves"), TEXT("step_dirt"), TEXT("step_rock"), TEXT("step_sand"), TEXT("step_snow"), TEXT("step_water"),
 		TEXT("swim_stroke"), TEXT("splash"), TEXT("surface_gasp"), TEXT("drown"), TEXT("bubbles"), TEXT("breath_hard"), TEXT("breath_tired"),
 		TEXT("shiver"), TEXT("heartbeat"), TEXT("stomach"), TEXT("cough"), TEXT("yawn"), TEXT("grunt_jump"), TEXT("grunt_hurt"), TEXT("death"), TEXT("land"),
-		TEXT("swing"), TEXT("hit_flesh"), TEXT("pickup"), TEXT("inventory"), TEXT("craft"), TEXT("fire_start") };
+		TEXT("swing"), TEXT("hit_flesh"), TEXT("pickup"), TEXT("inventory"), TEXT("craft"), TEXT("fire_start"),
+		TEXT("eat_tear"), TEXT("eat_chew"), TEXT("swallow"), TEXT("water_scoop"), TEXT("drink_sip"), TEXT("water_drip") };
 
 	/** Voice of one species. Reach in metres, seconds between idle calls. */
 	struct FVoice
@@ -86,6 +88,7 @@ namespace
 void USapienAudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
+	if (SapienLab::IsLab(&InWorld)) return; // no ambience in the model lab
 	for (const TCHAR* Name : CueNames)
 	{
 		TArray<USoundWave*>& Variants = Bank.Add(FName(Name));

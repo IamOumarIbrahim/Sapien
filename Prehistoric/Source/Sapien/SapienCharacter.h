@@ -139,6 +139,8 @@ public:
 	void TickBody(float DeltaSeconds);
 	void Die();
 	bool TryEatOrDrink();
+	/** First-person eating and drinking, and the spear jab. */
+	UPROPERTY() TObjectPtr<class USapienConsumeComponent> Consume;
 	float OxygenRegenDelayRemaining = 0.f;
 
 	UFUNCTION(BlueprintCallable, Category = "Survival")

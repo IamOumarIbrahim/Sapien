@@ -255,3 +255,6 @@ Comparison sheet: `Prehistoric/ArtSource/BiomeElements/realistic_props_compariso
 
 - Poly Haven `brown_mud_02` (CC0): T_Bank_Mud_*, mud on river banks. https://polyhaven.com/a/brown_mud_02
 - Poly Haven `gravel_ground_01` (CC0): T_Bank_Gravel_*, gravel bars and patches. https://polyhaven.com/a/gravel_ground_01
+
+## Eating and drinking sounds (Freesound, CC0 1.0)
+Ids 151234, 234237, 398032, 403935, 627922, 845904, 850743: https://freesound.org/s/<id>/ , cut into takes by `Audio/fetch_consume_audio.py`.

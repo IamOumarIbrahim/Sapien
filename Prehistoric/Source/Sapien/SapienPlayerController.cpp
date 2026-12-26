@@ -29,6 +29,7 @@
 #include "World/SapienBiomeWorld.h"
 #include "Cinematics/SapienIntroCutscene.h"
 #include "Tutorial/SapienTutorial.h"
+#include "Lab/SapienModelLab.h"
 
 ASapienPlayerController::ASapienPlayerController()
 {
@@ -48,7 +49,7 @@ void ASapienPlayerController::BeginPlay()
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
 			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
-			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit"))
+			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit")) || FParse::Param(Cmd, TEXT("ConsumeTest"))
 			|| FCString::Stristr(Cmd, TEXT("SapienView="));
 		SapienViewShot::Start(this);
 		const bool bIntro = GetWorld()->URL.HasOption(TEXT("SapienIntro")) || FParse::Param(Cmd, TEXT("SapienIntroShots"));
@@ -68,7 +69,7 @@ void ASapienPlayerController::BeginPlay()
 		}
 		else if (bSkipTitle)
 		{
-			ShowHud();
+			if (!SapienLab::IsLab(GetWorld())) ShowHud();
 			SetShowMouseCursor(false);
 			SetInputMode(FInputModeGameOnly());
 		}
@@ -276,7 +277,9 @@ void ASapienPlayerController::RestartLevel()
 
 void ASapienPlayerController::NewGame()
 {
-	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this, true)), true, TEXT("SapienPlay?SapienIntro"));
+	// From the model lab, a new game goes back to the world's map.
+	const FString Level = SapienLab::IsLab(GetWorld()) ? FString(TEXT("/Game/Maps/L_TestPath")) : UGameplayStatics::GetCurrentLevelName(this, true);
+	UGameplayStatics::OpenLevel(this, FName(*Level), true, TEXT("SapienPlay?SapienIntro"));
 }
 
 void ASapienPlayerController::QuitGame()

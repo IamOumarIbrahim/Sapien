@@ -1,5 +1,6 @@
 // Water (swimming, breathing, underwater view), body temperature, recovery, drinking, eating and death.
 #include "SapienCharacter.h"
+#include "SapienConsumeComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Audio/SapienAudioSubsystem.h"
@@ -13,6 +14,7 @@
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienTerrainGen.h"
 #include "World/SapienBiomeWorld.h"
+#include "Lab/SapienModelLab.h"
 
 namespace
 {
@@ -31,6 +33,7 @@ namespace
 
 void ASapienCharacter::TickWater(float DeltaSeconds)
 {
+	if (SapienLab::bActive) return; // the lab has no water or underwater view
 	UCharacterMovementComponent* Move = GetCharacterMovement();
 	const FVector Location = GetActorLocation();
 	float Ground = 0.f;
@@ -158,6 +161,7 @@ void ASapienCharacter::Die()
 bool ASapienCharacter::TryEatOrDrink()
 {
 	const FVector Location = GetActorLocation();
+	if (Consume->IsBusy()) return true;
 	if (FoodBar < MaxFoodBar - 5.f)
 	{
 		for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
@@ -165,8 +169,12 @@ bool ASapienCharacter::TryEatOrDrink()
 			if (!It->IsAlive() && It->bHasHealth && It->Meat > 0 && FVector::Dist2D(Location, It->GetActorLocation()) < 260.f)
 			{
 				--It->Meat;
-				FoodBar = FMath::Min(MaxFoodBar, FoodBar + 20.f);
-				GutHealthBar = FMath::Max(0.f, GutHealthBar - 8.f); // raw meat
+				// Food arrives with each bite; without the arm assets it is granted at once.
+				if (!Consume->BeginEat())
+				{
+					FoodBar = FMath::Min(MaxFoodBar, FoodBar + 20.f);
+					GutHealthBar = FMath::Max(0.f, GutHealthBar - 8.f); // raw meat
+				}
 				return true;
 			}
 		}
@@ -188,8 +196,10 @@ bool ASapienCharacter::TryEatOrDrink()
 		{
 			if (It->ItemName == TEXT("Fresh Water") && FVector::Dist2D(Location, It->GetActorLocation()) < 260.f)
 			{
-				ThirstBar = FMath::Min(MaxThirstBar, ThirstBar + 30.f);
-				USapienAudioSubsystem::Cue(this, TEXT("pickup"), 0.5f);
+				if (!Consume->BeginDrink(It->GetActorLocation().Z))
+				{
+					ThirstBar = FMath::Min(MaxThirstBar, ThirstBar + 30.f);
+				}
 				return true;
 			}
 		}
@@ -201,7 +211,10 @@ bool ASapienCharacter::TryEatOrDrink()
 			// Sandy water is the sea: salt water does not quench.
 			if (Surface > Ground && Sand < 0.3f && Location.Z - Surface < 200.f)
 			{
-				ThirstBar = FMath::Min(MaxThirstBar, ThirstBar + 25.f);
+				if (!Consume->BeginDrink(Surface))
+				{
+					ThirstBar = FMath::Min(MaxThirstBar, ThirstBar + 25.f);
+				}
 				return true;
 			}
 		}

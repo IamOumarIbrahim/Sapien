@@ -16,12 +16,11 @@ void ASapienCharacter::ThrowPressed()
 	if (!bStick && !bFlint) return;
 	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, bStick
 		? TEXT("/Game/Environment/PropsRealistic/dry_branches_medium_01/dry_branches_medium_01_1k/StaticMeshes/dry_branches_medium_01_b.dry_branches_medium_01_b")
-		: TEXT("/Game/Environment/PropsRealistic/stone_01/stone_01_1k/StaticMeshes/stone_01_1k.stone_01_1k"));
+		: TEXT("/Game/Items/Flint/SM_Item_Flint.SM_Item_Flint"));
 	if (!Mesh) return;
 	const FVector Dir = FirstPersonCameraComponent->GetForwardVector();
 	const FVector From = FirstPersonCameraComponent->GetComponentLocation() + Dir * 70.f;
-	const float Want = bStick ? 60.f : 14.f;
-	const FVector Scale(Want / Mesh->GetBoundingBox().GetSize().GetMax());
+	const FVector Scale(bStick ? 60.f / Mesh->GetBoundingBox().GetSize().GetMax() : 1.f);
 	if (ASapienPhysicsProp* Prop = GetWorld()->SpawnActor<ASapienPhysicsProp>(From, GetControlRotation()))
 	{
 		Prop->Init(Mesh, Scale, bStick ? 600.f : 2500.f);

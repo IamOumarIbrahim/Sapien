@@ -2,6 +2,7 @@
 // Use of this file is governed by the Unreal Engine End User License Agreement in LICENSE.txt (https://www.unrealengine.com/eula), unless a custom license from Epic governs your use.
 
 #include "SapienCharacter.h"
+#include "SapienConsumeComponent.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "Entities/SapienPickupActor.h"
 #include "Entities/SapienCraftingTableActor.h"
@@ -23,6 +24,7 @@
 ASapienCharacter::ASapienCharacter()
 {
 	Handle = CreateDefaultSubobject<UPhysicsHandleComponent>(TEXT("GrabHandle"));
+	Consume = CreateDefaultSubobject<USapienConsumeComponent>(TEXT("Consume"));
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(55.f, 96.0f);
 	
@@ -617,7 +619,7 @@ void ASapienCharacter::InteractPressed()
 	for (TActorIterator<ASapienPickupActor> It(World); It; ++It)
 	{
 		ASapienPickupActor* Pickup = *It;
-		if (Pickup)
+		if (Pickup && Pickup->ItemName != TEXT("Fresh Water"))   // a spring is drunk from, never carried
 		{
 			const float DistSq = FVector::DistSquared(MyLoc, Pickup->GetActorLocation());
 			if (DistSq <= ClosestDistSq)
@@ -648,7 +650,8 @@ void ASapienCharacter::InteractPressed()
 
 void ASapienCharacter::PerformAttack()
 {
-	if (StaminaBar < 10.f)
+	if (!Consume->IsBusy() && StaminaBar >= 10.f && IsHolding(TEXT("Flint Spear"))) Consume->Thrust();
+	if (Consume->IsBusy() || StaminaBar < 10.f)
 	{
 		return;
 	}
@@ -681,7 +684,8 @@ void ASapienCharacter::PerformAttack()
 
 void ASapienCharacter::PerformHeavyAttack()
 {
-	if (StaminaBar < 25.f)
+	if (!Consume->IsBusy() && StaminaBar >= 25.f && IsHolding(TEXT("Flint Spear"))) Consume->Thrust();
+	if (Consume->IsBusy() || StaminaBar < 25.f)
 	{
 		return;
 	}
@@ -736,7 +740,7 @@ void ASapienCharacter::UpdateHeldItem()
 			HeldMesh->SetRelativeLocation(FVector(48.f, 20.f, -20.f) - Along.RotateVector(Spear->GetBounds().Origin));
 		}
 	}
-	HeldMesh->SetVisibility(bSpear);
+	HeldMesh->SetVisibility(bSpear && !Consume->IsBusy());
 }
 
 void ASapienCharacter::CraftByHand()

@@ -1,0 +1,110 @@
+{
+ "eat": {
+  "shoulder flexion": [
+   -19,
+   59
+  ],
+  "shoulder abduction": [
+   -6,
+   2
+  ],
+  "elbow flexion": [
+   75,
+   105
+  ],
+  "shoulder rotation (+ external)": [
+   -18,
+   4
+  ],
+  "forearm rotation (+ supination)": [
+   67,
+   78
+  ],
+  "wrist flexion": [
+   -51,
+   49
+  ],
+  "wrist deviation (+ radial)": [
+   -28,
+   -3
+  ],
+  "finger MCP flexion": [
+   58,
+   75
+  ],
+  "finger MCP abduction": [
+   -3,
+   3
+  ],
+  "finger PIP flexion": [
+   67,
+   79
+  ],
+  "finger DIP flexion": [
+   46,
+   53
+  ],
+  "thumb MCP flexion": [
+   24,
+   24
+  ],
+  "thumb IP flexion": [
+   30,
+   30
+  ]
+ },
+ "drink": {
+  "shoulder flexion": [
+   -3,
+   77
+  ],
+  "shoulder abduction": [
+   -15,
+   1
+  ],
+  "elbow flexion": [
+   28,
+   113
+  ],
+  "shoulder rotation (+ external)": [
+   -62,
+   8
+  ],
+  "forearm rotation (+ supination)": [
+   10,
+   78
+  ],
+  "wrist flexion": [
+   -66,
+   14
+  ],
+  "wrist deviation (+ radial)": [
+   -24,
+   9
+  ],
+  "finger MCP flexion": [
+   24,
+   52
+  ],
+  "finger MCP abduction": [
+   -18,
+   18
+  ],
+  "finger PIP flexion": [
+   24,
+   44
+  ],
+  "finger DIP flexion": [
+   15,
+   29
+  ],
+  "thumb MCP flexion": [
+   17,
+   20
+  ],
+  "thumb IP flexion": [
+   17,
+   19
+  ]
+ }
+}
