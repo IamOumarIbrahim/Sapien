@@ -6,6 +6,8 @@
 #include "Lab/SapienModelLab.h"
 #include "SapienCharacter.h"
 #include "Animation/AnimSequence.h"
+#include "AnimationRuntime.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -39,6 +41,23 @@ struct FSapienSpecies
 namespace
 {
 	namespace T = SapienTerrain;
+
+	/** True if a creature appearing or vanishing here could be noticed: close, or ahead and not hidden. */
+	bool SapienSeenByPlayer(const UWorld* World, const FVector& At)
+	{
+		const APlayerController* PC = World->GetFirstPlayerController();
+		if (!PC) return false;
+		FVector Eye;
+		FRotator View;
+		PC->GetPlayerViewPoint(Eye, View);
+		const float Dist = FVector::Dist(Eye, At);
+		if (Dist < 8000.f) return true;
+		if (Dist > 30000.f || FVector::DotProduct(View.Vector(), (At - Eye) / Dist) < 0.35f) return false; // culled, or outside the view cone
+		FHitResult Hit;
+		FCollisionQueryParams Query;
+		if (PC->GetPawn()) Query.AddIgnoredActor(PC->GetPawn());
+		return !World->LineTraceSingleByObjectType(Hit, Eye, At + FVector(0.f, 0.f, 100.f), FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+	}
 
 #define RIG(Type, Folder, Scale, Walk, Run, Move, Temper, Activity, Damage, Sight) \
 	{ ESapienEntityType::Type, TEXT(Folder), nullptr, nullptr, {}, Scale, 0.f, Walk, Run, ELocomotion::Move, ETemper::Temper, EActivity::Activity, Damage, Sight, 0 }
@@ -147,11 +166,11 @@ namespace
 		const bool bMedium = Prey == E::Deer || Prey == E::Ibex || Prey == E::Boar;
 		switch (Hunter)
 		{
-		case E::Wolf:          return bSmall || Prey == E::Deer || Prey == E::Ibex;
+		case E::Wolf:          return bSmall || bMedium;
 		case E::CaveLion:
 		case E::SabertoothCat: return bMedium;
 		case E::CaveBear:      return Prey == E::Deer || Prey == E::Boar;
-		case E::CaveHyena:     return Prey == E::Hare || Prey == E::Deer;
+		case E::CaveHyena:     return bSmall || Prey == E::Deer || Prey == E::Ibex;
 		case E::Crocodile:     return bMedium || Prey == E::Goose;
 		case E::BullShark:     return Prey == E::Catfish;
 		default:               return false;
@@ -181,6 +200,14 @@ ASapienEntityActor::ASapienEntityActor()
 	Swarm->SetupAttachment(HitBox);
 	Swarm->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Swarm->SetCastShadow(false);
+
+	Blood = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Blood"));
+	Blood->SetupAttachment(HitBox);
+	Blood->SetUsingAbsoluteLocation(true);
+	Blood->SetUsingAbsoluteRotation(true);
+	Blood->SetUsingAbsoluteScale(true);
+	Blood->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Blood->SetCastShadow(false);
 }
 
 bool ASapienEntityActor::InitFromDef(const FSapienEntityDef& Def)
@@ -255,6 +282,8 @@ bool ASapienEntityActor::InitFromDef(const FSapienEntityDef& Def)
 	const FVector Centre = Facing.RotateVector(Bounds.Origin * Scale);
 	HitBox->SetBoxExtent(FVector(Extent.X * 0.8f, FMath::Max(Extent.Y * 0.7f, 8.f), Extent.Z));
 	Body->SetRelativeLocationAndRotation(-Centre, Facing);
+	BodyRest = -Centre;
+	BodyFacing = Facing;
 
 	SteerYaw = FMath::FRandRange(0.f, 360.f);
 	Place(FVector2D(GetActorLocation()), SteerYaw, 0.f);
@@ -423,23 +452,28 @@ bool ASapienEntityActor::HitsSolid(const FVector& Step, FVector& OutNormal) cons
 {
 	if (Step.IsNearlyZero()) return false;
 	const FVector Extent = HitBox->GetUnscaledBoxExtent();
-	const float Radius = FMath::Clamp(Extent.Y, 8.f, 80.f);
+	const float Radius = FMath::Clamp(Extent.Y, 8.f, 70.f);
 	const FVector Forward = Step.GetSafeNormal2D();
-	// lead with the chest and head, not only the middle of the body; kept just above the ground
+	// Sweep continuously from the body centre through the chest/head so thin tree trunks never slip behind the sweep start.
 	FVector From = GetActorLocation();
-	From.Z += FMath::Max(0.f, Radius - Extent.Z) + 10.f;
-	From += Forward * FMath::Max(0.f, Extent.X - Radius);
+	From.Z += FMath::Max(0.f, Radius - Extent.Z) + 12.f;
+	const float Lead = FMath::Max(0.f, Extent.X - Radius);
+	const FVector To = From + Forward * Lead + Step;
 	TArray<FHitResult> Hits;
 	FCollisionQueryParams Query;
 	Query.AddIgnoredActor(this);
-	GetWorld()->SweepMultiByObjectType(Hits, From, From + Step, FQuat::Identity,
-		FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(Radius), Query);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	GetWorld()->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Radius), Query);
 	for (const FHitResult& Hit : Hits)
 	{
-		// the terrain is handled by CanStandAt; leaves, ferns and bushes have no collision at all
+		// Ignore terrain chunks (handled by CanStandAt) and other creatures/pawns.
 		if (!Hit.GetComponent() || Hit.GetComponent()->IsA<UProceduralMeshComponent>()) continue;
+		if (Hit.GetActor() && (Hit.GetActor()->IsA<APawn>() || Hit.GetActor()->IsA<ASapienEntityActor>())) continue;
 		const FVector Normal = Hit.bStartPenetrating ? Hit.Normal : Hit.ImpactNormal;
-		if (Normal.Z > 0.7f || FVector::DotProduct(Step, Normal) >= 0.f) continue; // walkable, or already leaving it
+		if (Normal.Z > 0.7f) continue; // walkable slope
+		if (!Hit.bStartPenetrating && FVector::DotProduct(Step, Normal) >= 0.f) continue; // already moving away
 		OutNormal = Normal;
 		return true;
 	}
@@ -449,6 +483,7 @@ bool ASapienEntityActor::HitsSolid(const FVector& Step, FVector& OutNormal) cons
 void ASapienEntityActor::Move(float DeltaSeconds, float Speed)
 {
 	const bool bRun = State == ESapienCreatureState::Flee || State == ESapienCreatureState::Chase;
+	LastSpeed = Speed;
 	const float Authored = (bRun ? Species->Run : Species->Walk) * Scale / (Species->Rig ? Species->Scale : 1.f);
 	Play(bRun ? ClipRun : ClipWalk, true, FMath::Clamp(Speed / FMath::Max(Authored, 1.f), 0.6f, 2.2f));
 
@@ -460,7 +495,7 @@ void ASapienEntityActor::Move(float DeltaSeconds, float Speed)
 	ProbeTimer -= DeltaSeconds;
 	if (ProbeTimer <= 0.f)
 	{
-		ProbeTimer = 0.2f;
+		ProbeTimer = bRun ? 0.08f : 0.2f;
 		const float Look = HitBox->GetUnscaledBoxExtent().X + FMath::Max(Speed * 0.6f, 80.f);
 		auto Clear = [&](float Yaw)
 		{
@@ -496,8 +531,9 @@ void ASapienEntityActor::Move(float DeltaSeconds, float Speed)
 	FVector Normal;
 	if (HitsSolid(Step, Normal))
 	{
-		Step = FVector::VectorPlaneProject(Step, Normal.GetSafeNormal2D());
-		Step.Z = 0.f;
+		const FVector Slide = FVector::VectorPlaneProject(Step, Normal.GetSafeNormal2D());
+		Step = FVector(Slide.X, Slide.Y, 0.f);
+		if (!Step.IsNearlyZero()) SteerYaw = Step.Rotation().Yaw;
 		if (HitsSolid(Step, Normal)) Step = FVector::ZeroVector;
 		ProbeTimer = 0.f;
 	}
@@ -520,17 +556,228 @@ void ASapienEntityActor::Alarm(const AActor* Threat)
 	}
 }
 
+float ASapienEntityActor::EatReach() const
+{
+	return FMath::Max(450.f, HitBox->GetUnscaledBoxExtent().X + 320.f);
+}
+
+/** Blood, flinch and, for a killing spear blow, the point left in the flank. */
+void ASapienEntityActor::Impact(float Damage, const AActor* Attacker)
+{
+	FVector From = Attacker ? Attacker->GetActorLocation() : GetActorLocation() + FVector(0.f, 0.f, 100.f);
+	FVector Aim = (GetActorLocation() - From).GetSafeNormal();
+	const APawn* Pawn = Cast<APawn>(Attacker);
+	const ASapienCharacter* Human = Cast<ASapienCharacter>(Attacker);
+	if (Pawn && Pawn->GetController())
+	{
+		FRotator View;
+		Pawn->GetController()->GetPlayerViewPoint(From, View);
+		Aim = View.Vector();
+	}
+	FVector Point = GetActorLocation();
+	FHitResult Hit;
+	if (HitBox->LineTraceComponent(Hit, From, From + Aim * 1000.f, FCollisionQueryParams::DefaultQueryParam))
+	{
+		Point = Hit.ImpactPoint;
+	}
+	FName Bone = NAME_None;
+	FClosestPointOnPhysicsAsset Closest;
+	if (Body->GetClosestPointOnPhysicsAsset(Point, Closest, true))
+	{
+		Point = Closest.ClosestWorldPosition;
+		Bone = Closest.BoneName;
+	}
+	HitDirection = Aim;
+	Recoil = 0.45f; // seconds
+
+	if (!Blood->GetStaticMesh())
+	{
+		Blood->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
+		UMaterialInstanceDynamic* Red = UMaterialInstanceDynamic::Create(
+			LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")), this);
+		Red->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.09f, 0.002f, 0.001f));
+		Blood->SetMaterial(0, Red);
+	}
+	for (int32 i = 0, Count = FMath::Clamp(int32(Damage), 12, 60); i < Count; ++i)
+	{
+		const FVector Velocity = -Aim * FMath::FRandRange(40.f, 220.f) + FMath::VRand() * FMath::FRandRange(20.f, 160.f) + FVector(0.f, 0.f, 90.f);
+		Drops.Add({ Point, Velocity, FMath::FRandRange(0.35f, 0.9f) });
+	}
+
+	if (!Lodged && Damage >= Health && Human && Human->IsHolding(TEXT("Flint Spear")))
+	{
+		if (UStaticMesh* Spear = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Weapons/SM_Weapon_FlintSpear.SM_Weapon_FlintSpear")))
+		{
+			const FBox Box = Spear->GetBoundingBox();
+			const FVector Size = Box.GetSize();
+			const int32 Long = Size.X > Size.Y ? (Size.X > Size.Z ? 0 : 2) : (Size.Y > Size.Z ? 1 : 2);
+			FVector Axis = FVector::ZeroVector;
+			Axis[Long] = 1.f; // the point is at the positive end
+			const FQuat Rotation = FQuat::FindBetweenNormals(Axis, Aim);
+			FVector Tip = Box.GetCenter();
+			Tip[Long] = Box.Max[Long];
+			Lodged = NewObject<UStaticMeshComponent>(this);
+			Lodged->SetStaticMesh(Spear);
+			Lodged->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Lodged->RegisterComponent();
+			Lodged->SetWorldLocationAndRotation(Point + Aim * 28.f - Rotation.RotateVector(Tip), Rotation);
+			Lodged->AttachToComponent(Body, FAttachmentTransformRules::KeepWorldTransform, Bone);
+		}
+	}
+}
+
+void ASapienEntityActor::Die()
+{
+	const bool bWasRunning = State == ESapienCreatureState::Flee || State == ESapienCreatureState::Chase;
+	Momentum = bWasRunning ? LastSpeed : 0.f;
+	DeadTime = 0.f;
+	DeathStart = GetActorTransform();
+	Carrion = nullptr;
+	Enter(ESapienCreatureState::Dead, 240.f);
+	HitBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+
+	// Scavengers smell a fresh kill and come to it.
+	for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
+	{
+		ASapienEntityActor* Other = *It;
+		if ((Other->Type == ESapienEntityType::CaveHyena || Other->Type == ESapienEntityType::Wolf) && Other->IsAlive()
+			&& (Other->State == ESapienCreatureState::Idle || Other->State == ESapienCreatureState::Wander || Other->State == ESapienCreatureState::Rest)
+			&& FVector::DistSquared2D(Other->GetActorLocation(), GetActorLocation()) < FMath::Square(9000.f))
+		{
+			Other->Carrion = this;
+			Other->Goal = GetActorLocation();
+			Other->Enter(ESapienCreatureState::Wander, 90.f);
+		}
+	}
+}
+
+/** The collapse: run-out of momentum, then the whole frame settles onto the plane of the ground under it. */
+void ASapienEntityActor::TickDead(float DeltaSeconds)
+{
+	DeadTime += DeltaSeconds;
+	if (!Species || Species->Move == ELocomotion::Water)
+	{
+		return;
+	}
+	const FVector Extent = HitBox->GetUnscaledBoxExtent();
+	FVector2D At(GetActorLocation());
+	if (Momentum > 5.f)
+	{
+		const FVector Step = DeathStart.GetRotation().GetForwardVector().GetSafeNormal2D() * Momentum * DeltaSeconds;
+		FVector Normal;
+		if (!HitsSolid(Step, Normal) && CanStandAt(At + FVector2D(Step))) At += FVector2D(Step);
+		else Momentum = 0.f;
+		Momentum *= FMath::Exp(-4.f * DeltaSeconds);
+	}
+	else if (DeadTime > 1.5f)
+	{
+		return; // at rest
+	}
+	const FGround Here = Ground(At);
+	if (Here.Depth() > Extent.Z * 0.9f)
+	{
+		return; // afloat
+	}
+	const float Reach = FMath::Max(Extent.X * 0.8f, 30.f);
+	const FVector Normal = FVector(Ground(At - FVector2D(Reach, 0.f)).Z - Ground(At + FVector2D(Reach, 0.f)).Z,
+		Ground(At - FVector2D(0.f, Reach)).Z - Ground(At + FVector2D(0.f, Reach)).Z, 2.f * Reach).GetSafeNormal();
+	const FQuat Heading = FRotator(0.f, DeathStart.Rotator().Yaw, 0.f).Quaternion();
+	const FQuat Settled = FQuat::FindBetweenNormals(FVector::UpVector, Normal) * Heading;
+	const float T = FMath::Clamp(DeadTime / 0.9f, 0.f, 1.f);
+	const float Fall = T * T * (3.f - 2.f * T);
+	// pivot on the ground contact, not on the middle of the box, so nothing floats on a slope
+	const FVector Rest = FVector(At, Here.Z) + Normal * Extent.Z;
+	const FVector Start(At, DeathStart.GetLocation().Z);
+	SetActorLocationAndRotation(FMath::Lerp(Start, Rest, Fall), FQuat::Slerp(DeathStart.GetRotation(), Settled, Fall));
+}
+
+/** Flinch, strike lunge, snake weave, blood and the carcass wound. */
+void ASapienEntityActor::TickBody(float DeltaSeconds)
+{
+	FVector Offset = FVector::ZeroVector;
+	float Weave = 0.f;
+	if (Recoil > 0.f)
+	{
+		Recoil = FMath::Max(0.f, Recoil - DeltaSeconds);
+		const float T = 1.f - Recoil / 0.45f;
+		Offset += GetActorTransform().InverseTransformVectorNoScale(HitDirection) * 14.f * FMath::Sin(PI * FMath::Sqrt(T)) * (1.f - T);
+	}
+	if (Type == ESapienEntityType::Viper && State != ESapienCreatureState::Dead)
+	{
+		const float HalfLen = HitBox->GetUnscaledBoxExtent().X;
+		if (State == ESapienCreatureState::Attack)
+		{
+			// draw back, strike with rising speed, recover slowly
+			const float T = FMath::Clamp(1.f - StateTime, 0.f, 1.f);
+			const float Reach = T < 0.3f ? -0.3f * FMath::Sin(T / 0.3f * HALF_PI)
+				: T < 0.45f ? -0.3f + 1.2f * FMath::Cube((T - 0.3f) / 0.15f)
+				: 0.9f * FMath::Square(1.f - (T - 0.45f) / 0.55f);
+			Offset.X += Reach * HalfLen;
+		}
+		else if (State == ESapienCreatureState::Wander || State == ESapienCreatureState::Chase || State == ESapienCreatureState::Flee)
+		{
+			const float Phase = GetWorld()->GetTimeSeconds() * (State == ESapienCreatureState::Wander ? 4.f : 9.f) + GetUniqueID() % 7;
+			Weave = 14.f * FMath::Sin(Phase);
+			Offset.Y += 0.12f * HalfLen * FMath::Cos(Phase);
+		}
+	}
+	Body->SetRelativeLocationAndRotation(BodyRest + Offset, BodyFacing + FRotator(0.f, Weave, 0.f));
+
+	if (Drops.Num() || Blood->GetInstanceCount())
+	{
+		Blood->ClearInstances();
+		for (int32 i = Drops.Num() - 1; i >= 0; --i)
+		{
+			FDrop& D = Drops[i];
+			D.Life -= DeltaSeconds;
+			D.Velocity.Z -= 980.f * DeltaSeconds;
+			D.Position += D.Velocity * DeltaSeconds;
+			if (D.Life <= 0.f || D.Position.Z < Ground(FVector2D(D.Position)).Z)
+			{
+				Drops.RemoveAtSwap(i);
+				continue;
+			}
+			const FVector Size(0.022f, 0.008f, 0.008f);
+			Blood->AddInstance(FTransform(D.Velocity.Rotation(), D.Position, Size), true);
+		}
+	}
+
+	// The deer carcass: belly opened with the gut in it, then hollow once someone has eaten.
+	if (Type == ESapienEntityType::Deer && State == ESapienCreatureState::Dead && DeadTime > 0.3f && WoundMeat != Meat)
+	{
+		const TCHAR* Name = Meat >= 3 ? TEXT("SM_DeerWound_Full") : TEXT("SM_DeerWound_Empty");
+		const FReferenceSkeleton& Ref = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+		const int32 Spine = Ref.FindBoneIndex(TEXT("spine"));
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Game/Animals/Carcass/%s.%s"), Name, Name));
+		WoundMeat = Meat;
+		if (Mesh && Spine != INDEX_NONE)
+		{
+			if (!Wound)
+			{
+				Wound = NewObject<UStaticMeshComponent>(this);
+				Wound->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Wound->RegisterComponent();
+				// the mesh is authored in the creature's own frame (feet at the origin)
+				const FTransform Bone = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, Spine);
+				Wound->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, TEXT("spine"));
+				Wound->SetRelativeTransform(Bone.Inverse());
+			}
+			Wound->SetStaticMesh(Mesh);
+		}
+	}
+}
+
 void ASapienEntityActor::ApplyHit(float Damage, const AActor* Attacker)
 {
 	if (!IsAlive() || !bHasHealth || !Species || Species->Move == ELocomotion::Swarm)
 	{
 		return;
 	}
+	Impact(Damage, Attacker);
 	Health = FMath::Max(0.f, Health - Damage);
 	if (Health <= 0.f)
 	{
-		Enter(ESapienCreatureState::Dead, 240.f);
-		HitBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		Die();
 		return;
 	}
 	const bool bFightsBack = Species->Temper == ETemper::Hunter || Species->Temper == ETemper::Defensive;
@@ -610,7 +857,7 @@ void ASapienEntityActor::Think()
 		}
 	}
 
-	if (Species->Temper == ETemper::Timid || (Species->Temper == ETemper::Hunter && Hunger > 0.5f && bActive))
+	if (Species->Temper == ETemper::Timid || Species->Temper == ETemper::Defensive || (Species->Temper == ETemper::Hunter && Hunger > 0.5f && bActive))
 	{
 		for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
 		{
@@ -624,9 +871,10 @@ void ASapienEntityActor::Think()
 			{
 				Target = Other;
 				Enter(ESapienCreatureState::Chase, 14.f);
+				CallPack(Other);
 				return;
 			}
-			if (Species->Temper == ETemper::Timid && IsPreyOf(Other->Type, Type) && Dist < Species->Sight * 0.5f)
+			if (Species->Temper != ETemper::Hunter && IsPreyOf(Other->Type, Type) && Dist < Species->Sight * 0.5f)
 			{
 				Alarm(Other);
 				return;
@@ -677,6 +925,24 @@ void ASapienEntityActor::Think()
 	}
 }
 
+void ASapienEntityActor::CallPack(AActor* Victim)
+{
+	if (Type != ESapienEntityType::Wolf && Type != ESapienEntityType::CaveLion && Type != ESapienEntityType::CaveHyena)
+	{
+		return;
+	}
+	for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
+	{
+		ASapienEntityActor* Other = *It;
+		if (Other != this && Other->Type == Type && Other->IsAlive() && Other->State != ESapienCreatureState::Flee
+			&& FVector::DistSquared2D(Other->GetActorLocation(), GetActorLocation()) < FMath::Square(2500.f))
+		{
+			Other->Target = Victim;
+			Other->Enter(ESapienCreatureState::Chase, 14.f);
+		}
+	}
+}
+
 void ASapienEntityActor::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -701,9 +967,17 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 	StateTime -= DeltaSeconds;
 	if (State == ESapienCreatureState::Dead)
 	{
+		TickDead(DeltaSeconds);
+		TickBody(DeltaSeconds);
 		// A carcass lies for a while; later a young animal takes its place at the herd's home.
-		if (StateTime <= 0.f && PlayerDist > 8000.f)
+		if (StateTime <= 0.f && !SapienSeenByPlayer(GetWorld(), GetActorLocation()) && !SapienSeenByPlayer(GetWorld(), FVector(Home.X, Home.Y, Ground(FVector2D(Home)).Z)))
 		{
+			Meat = 3;
+			WoundMeat = -1;
+			Drops.Reset();
+			Blood->ClearInstances();
+			if (Wound) { Wound->DestroyComponent(); Wound = nullptr; }
+			if (Lodged) { Lodged->DestroyComponent(); Lodged = nullptr; }
 			Health = MaxHealth;
 			Meat = 3;
 			HitBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
@@ -719,6 +993,7 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 	Thirst = FMath::Min(1.f, Thirst + DeltaSeconds / (bDrought ? 100.f : 300.f));
 	AttackCooldown -= DeltaSeconds;
 	SenseTimer -= DeltaSeconds;
+	TickBody(DeltaSeconds);
 	if (SenseTimer <= 0.f)
 	{
 		SenseTimer = FMath::FRandRange(0.3f, 0.5f);
@@ -748,8 +1023,7 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 				Health = FMath::Max(0.f, Health - MaxHealth * DeltaSeconds / 20.f);
 				if (bHasHealth && Health <= 0.f)
 				{
-					Enter(ESapienCreatureState::Dead, 240.f);
-					HitBox->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+					Die();
 					return;
 				}
 			}
@@ -759,6 +1033,13 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 	switch (State)
 	{
 	case ESapienCreatureState::Wander:
+		if (Carrion.IsValid() && !Carrion->IsAlive() && FVector::Dist2D(GetActorLocation(), Goal) < HitBox->GetUnscaledBoxExtent().X + 100.f)
+		{
+			Carrion = nullptr;
+			Hunger = 0.f;
+			Enter(ESapienCreatureState::Graze, 25.f);
+			break;
+		}
 		if (FVector::Dist2D(GetActorLocation(), Goal) < 80.f || StateTime <= 0.f)
 		{
 			Enter(ESapienCreatureState::Idle, FMath::FRandRange(2.f, 7.f));
@@ -856,7 +1137,7 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 			{
 				const FSapienClock* Clock = ClockOf(GetWorld());
 				const float Multiplier = Clock ? Clock->GetDifficultyMultiplier() : 1.f;
-				Human->HealthBar = FMath::Max(1.f, Human->HealthBar - Species->Damage * Multiplier);
+				Human->HealthBar = FMath::Max(0.f, Human->HealthBar - Species->Damage * Multiplier);
 			}
 		}
 		else
@@ -893,7 +1174,8 @@ void ASapienEntityActor::Tick(float DeltaSeconds)
 			if (Dist < Need && Dist > 1.f)
 			{
 				const FVector2D Pushed = FVector2D(GetActorLocation()) + FVector2D(Apart) / Dist * FMath::Min(Need - Dist, 60.f * DeltaSeconds);
-				if (CanStandAt(Pushed))
+				FVector Normal;
+				if (CanStandAt(Pushed) && !HitsSolid(FVector(Pushed - FVector2D(GetActorLocation()), 0.f), Normal))
 				{
 					Place(Pushed, GetActorRotation().Yaw, DeltaSeconds);
 				}
@@ -938,6 +1220,6 @@ void ASapienEntityActor::TickSwarm(float DeltaSeconds)
 	ASapienCharacter* Player = Cast<ASapienCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
 	if (Species->Damage > 0.f && Player && FVector::Dist(Player->GetActorLocation(), GetActorLocation()) < Spread + 60.f)
 	{
-		Player->HealthBar = FMath::Max(1.f, Player->HealthBar - Species->Damage * 0.25f * DeltaSeconds);
+		Player->HealthBar = FMath::Max(0.f, Player->HealthBar - Species->Damage * 0.25f * DeltaSeconds);
 	}
 }

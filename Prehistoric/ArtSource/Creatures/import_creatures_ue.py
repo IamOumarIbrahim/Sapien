@@ -22,7 +22,8 @@ def flat(name, rgb, rough):
 
 made = {'M_Quill': flat('M_Quill', (.045, .032, .02), .45), 'M_Ivory': flat('M_Ivory', (.55, .46, .3), .35)}
 insect = flat('M_Insect', (.015, .012, .008), .35)
-insect.set_editor_property('used_with_instanced_static_meshes', True); mel.recompile_material(insect); eal.save_loaded_asset(insect)
+if not insect.get_editor_property('used_with_instanced_static_meshes'):
+    insect.set_editor_property('used_with_instanced_static_meshes', True); mel.recompile_material(insect); eal.save_loaded_asset(insect)
 
 for f in sorted(os.listdir(os.path.join(HERE, 'FBX'))):
     key = f[3:-4]; dest = f'/Game/Animals/Rigged/{key}'

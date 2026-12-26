@@ -9,6 +9,7 @@ class UBoxComponent;
 class USkeletalMeshComponent;
 class UInstancedStaticMeshComponent;
 class UAnimSequence;
+class UStaticMeshComponent;
 struct FSapienSpecies;
 
 UENUM()
@@ -38,6 +39,9 @@ public:
 	/** Meals left on the carcass. */
 	int32 Meat = 3;
 
+	/** How close to this carcass a person can stand and still eat, in cm (2D, from the actor). */
+	float EatReach() const;
+
 	/** Centre of the herd's home range; wandering stays around it. */
 	FVector Home = FVector::ZeroVector;
 
@@ -66,6 +70,25 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UAnimSequence>> Clips;
 
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> Blood;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Lodged;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMeshComponent> Wound;
+
+	struct FDrop { FVector Position, Velocity; float Life; };
+	TArray<FDrop> Drops;
+	TWeakObjectPtr<ASapienEntityActor> Carrion;   // a fresh kill this scavenger is walking to
+	FVector BodyRest = FVector::ZeroVector;
+	FRotator BodyFacing = FRotator::ZeroRotator;
+	FVector HitDirection = FVector::ForwardVector;
+	FTransform DeathStart;
+	float Recoil = 0.f, DeadTime = 0.f, Momentum = 0.f, LastSpeed = 0.f;
+	int32 WoundMeat = -1;
+
 	const FSapienSpecies* Species = nullptr;
 	ESapienEntityType Type = ESapienEntityType::Boar;
 	ESapienCreatureState State = ESapienCreatureState::Idle;
@@ -78,6 +101,11 @@ private:
 	int32 ClipIndex = -1;
 
 	void Think();
+	void Die();
+	void TickDead(float DeltaSeconds);
+	void TickBody(float DeltaSeconds);
+	void Impact(float Damage, const AActor* Attacker);
+	void CallPack(AActor* Victim);
 	void Enter(ESapienCreatureState NewState, float Seconds);
 	void Play(int32 Clip, bool bLoop, float Rate = 1.f);
 	void Move(float DeltaSeconds, float Speed);
