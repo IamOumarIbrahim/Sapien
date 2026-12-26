@@ -366,7 +366,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	ShadowMoonDir = CurrentMoonDir;
 
 	// 4. SUN DISC + DIRECTIONAL LIGHT (single disc, 0.000 deg offset, zero totality leak!)
-	const float WeatherDim = Clock.BlocksDirectSun() ? 0.45f : 1.0f;
+	const float WeatherDim = FMath::Lerp(1.f, 0.1f, Clock.Overcast); // a storm deck swallows the sun and its hard shadows
 	const float GoldenFactor = FMath::SmoothStep(-0.04f, 0.14f, SunElev) * (1.f - FMath::SmoothStep(0.20f, 0.42f, SunElev));
 
 	if (SunMID)
@@ -479,7 +479,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 				const FLinearColor NightSkyCol = bLunarEclipse ? FLinearColor(0.55f, 0.24f, 0.18f)
 					: FMath::Lerp(FLinearColor(0.36f, 0.52f, 0.88f), FLinearColor(0.50f, 0.58f, 0.90f), TwilightFactor);
 				const FLinearColor DaySkyCol = FMath::Lerp(FLinearColor::White, FLinearColor(1.0f, 0.84f, 0.68f), GoldenFactor);
-				SLC->SetLightColor(FMath::Lerp(NightSkyCol, DaySkyCol, DayFactor));
+				SLC->SetLightColor(FMath::Lerp(FMath::Lerp(NightSkyCol, DaySkyCol, DayFactor), FLinearColor(0.62f, 0.70f, 0.82f), Clock.Overcast * 0.8f));
 				const FLinearColor NightBounce = FLinearColor(0.065f, 0.090f, 0.150f, 1.f);
 				const FLinearColor GoldenBounce = FLinearColor(0.24f, 0.22f, 0.24f, 1.f); // Subtle cool shadow + warm atmospheric perspective!
 				SLC->SetLowerHemisphereColor(FMath::Lerp(NightBounce, FMath::Lerp(FLinearColor(0.18f, 0.16f, 0.14f, 1.f), GoldenBounce, GoldenFactor), DayFactor));

@@ -12,7 +12,7 @@ TREE_DIR, FX_DIR = "/Game/Environment/Trees", "/Game/Environment/Weather"
 # ---------------------------------------------------------------- parameter collection
 mpc = at.create_asset("MPC_Weather", FX_DIR, unreal.MaterialParameterCollection, unreal.MaterialParameterCollectionFactoryNew())
 params = []
-for name, default in (("Wetness", 0), ("SnowCover", 0), ("Autumn", 0), ("Drought", 0), ("Wind", 1)):
+for name, default in (("Wetness", 0), ("SnowCover", 0), ("Autumn", 0), ("Drought", 0), ("Wind", 1), ("Puddle", 0), ("Rain", 0)):
     p = unreal.CollectionScalarParameter()
     p.set_editor_property("parameter_name", name)
     p.set_editor_property("default_value", float(default))

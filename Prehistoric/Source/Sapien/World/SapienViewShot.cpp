@@ -4,6 +4,9 @@
 #include "World/SapienClockSubsystem.h"
 #include "Entities/SapienCampfireActor.h"
 #include "Entities/SapienEntityActor.h"
+#include "Entities/SapienPickupActor.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "SapienCharacter.h"
@@ -73,6 +76,41 @@ void SapienViewShot::Start(APlayerController* PC)
 			float Ground = Ahead.Z - 96.f;
 			if (TActorIterator<ASapienBiomeWorld> It{ World }) Ground = It->GetTerrainHeightAt(Ahead.X, Ahead.Y);
 			World->SpawnActor<ASapienCampfireActor>(FVector(Ahead.X, Ahead.Y, Ground), FRotator::ZeroRotator);
+		}
+		FString Drop;
+		if (FParse::Value(Args, TEXT("SapienDrop="), Drop))
+		{
+			// -SapienDropX/Y place it; -SapienCam="distance,height,degrees" frames it with its own camera.
+			const FVector Feet = Char->GetActorLocation() + Char->GetActorForwardVector() * 150.f;
+			float X = Feet.X, Y = Feet.Y;
+			FParse::Value(Args, TEXT("SapienDropX="), X);
+			FParse::Value(Args, TEXT("SapienDropY="), Y);
+			float Z = Feet.Z;
+			if (TActorIterator<ASapienBiomeWorld> It{ World }) Z = It->GetTerrainHeightAt(X, Y);
+			const FVector At(X, Y, Z);
+			if (ASapienPickupActor* Pickup = World->SpawnActor<ASapienPickupActor>(At, FRotator::ZeroRotator))
+			{
+				Pickup->SetItem(Drop);
+			}
+			// Items may move when they settle (a spring seeks level ground): frame where it ended up.
+			FVector Focus = At;
+			for (TActorIterator<ASapienPickupActor> It{ World }; It; ++It)
+			{
+				if (It->ItemName == Drop && FVector::Dist2D(It->GetActorLocation(), At) < 1500.f) Focus = It->GetActorLocation();
+			}
+			FString Cam;
+			TArray<FString> Parts;
+			if (FParse::Value(Args, TEXT("SapienCam="), Cam, false) && Cam.ParseIntoArray(Parts, TEXT(",")) == 3)
+			{
+				const float Distance = FCString::Atof(*Parts[0]);
+				const FVector From = Focus + FRotator(0.f, FCString::Atof(*Parts[2]), 0.f).Vector() * Distance + FVector(0.f, 0.f, FCString::Atof(*Parts[1]));
+				if (ACameraActor* Camera = World->SpawnActor<ACameraActor>(From, (Focus + FVector(0.f, 0.f, Distance * 0.05f) - From).Rotation()))
+				{
+					Camera->GetCameraComponent()->SetFieldOfView(55.f);
+					Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
+					Player->SetViewTarget(Camera);
+				}
+			}
 		}
 		FString Item;
 		if (FParse::Value(Args, TEXT("SapienItem="), Item) && Char->InventoryItems.IsValidIndex(20))

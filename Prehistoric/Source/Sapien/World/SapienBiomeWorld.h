@@ -47,6 +47,8 @@ private:
 	/** Raises (flood) or lowers (drought) every water surface, in cm. */
 public:
 	void SetWaterOffset(float Cm, float TideCm);
+	/** The shared terrain material instance; footprints are painted into its texture. */
+	class UMaterialInstanceDynamic* GetTerrainMID() const { return TerrainMID; }
 	/** Current change of the water level in cm: flood or drought, plus the tide on the sea. */
 	static float WaterOffsetCm(float LevelM) { return FMath::Abs(LevelM) < 0.05f ? SeaOffsetCm : InlandOffsetCm; }
 
@@ -62,6 +64,9 @@ private:
 	// Terrain extents and resolution live in SapienTerrainGen.h.
 	UPROPERTY()
 	UMaterialInterface* TerrainBiomeMaterial = nullptr;
+
+	UPROPERTY()
+	class UMaterialInstanceDynamic* TerrainMID = nullptr;
 
 	UPROPERTY()
 	UMaterialInterface* WaterMaterial = nullptr;

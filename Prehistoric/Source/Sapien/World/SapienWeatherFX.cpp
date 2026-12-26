@@ -202,6 +202,12 @@ void ASapienWeatherFX::Direct(float DeltaSeconds, FSapienClock& Clock, const FVe
 	{
 		Clock.CurrentEvent = ESapienEvent::None;
 	}
+	if (Clock.Omen != ESapienEvent::None && (OmenLeft -= DeltaSeconds) <= 0.f)
+	{
+		Clock.CurrentEvent = Clock.Omen;
+		Clock.Omen = ESapienEvent::None;
+		EventLeft = Clock.CurrentEvent == ESapienEvent::Earthquake ? 25.f : Clock.CurrentEvent == ESapienEvent::Drought ? 600.f : 120.f;
+	}
 	if (!bAuto || (NextChange -= DeltaSeconds) > 0.f) return;
 	NextChange = FMath::FRandRange(90.f, 200.f);
 
@@ -220,6 +226,12 @@ void ASapienWeatherFX::Direct(float DeltaSeconds, FSapienClock& Clock, const FVe
 	W[2] = (W[2] + 3.f * C.Snow) * NightFactor * (1.f - C.Desert);
 	W[3] *= 1.f + 3.f * C.Desert;
 	W[5] *= 1.f + 2.f * C.Rainforest;
+	// mountains catch the clouds: more rain, snow and mist the higher you stand
+	const float High = FMath::SmoothStep(1500.f, 5000.f, static_cast<float>(Eye.Z));
+	W[1] *= 1.f + 1.2f * High;
+	W[2] += High * (Season == ESapienSeason::Summer ? 0.3f : 2.5f);
+	W[4] *= 1.f + High;
+	W[5] *= 1.f + High;
 	float Total = 0.f;
 	for (float V : W) Total += V;
 	float Roll = FMath::FRand() * Total;
@@ -228,7 +240,7 @@ void ASapienWeatherFX::Direct(float DeltaSeconds, FSapienClock& Clock, const FVe
 	Clock.Weather = LastWeather = static_cast<EWeatherType>(Pick);
 
 	// rare events that suit the place and the season
-	if (Clock.CurrentEvent == ESapienEvent::None && FMath::FRand() < 0.06f)
+	if (Clock.CurrentEvent == ESapienEvent::None && Clock.Omen == ESapienEvent::None && FMath::FRand() < 0.06f)
 	{
 		TArray<ESapienEvent> Possible = { ESapienEvent::Earthquake, ESapienEvent::VolcanoEruption };
 		if (Season == ESapienSeason::Spring || Season == ESapienSeason::Autumn) Possible.Add(ESapienEvent::Flood);
@@ -237,8 +249,8 @@ void ASapienWeatherFX::Direct(float DeltaSeconds, FSapienClock& Clock, const FVe
 		if (C.Snow > 0.5f || Season == ESapienSeason::Winter) Possible.Add(ESapienEvent::Snowstorm);
 		if (Clock.GetMoonPhase() == ESapienMoonPhase::NewMoon && Clock.IsDay()) Possible.Add(ESapienEvent::SolarEclipse);
 		if (Clock.GetMoonPhase() == ESapienMoonPhase::FullMoon && !Clock.IsDay()) Possible.Add(ESapienEvent::LunarEclipse);
-		Clock.CurrentEvent = Possible[FMath::RandHelper(Possible.Num())];
-		EventLeft = Clock.CurrentEvent == ESapienEvent::Earthquake ? 25.f : Clock.CurrentEvent == ESapienEvent::Drought ? 600.f : 120.f;
+		Clock.Omen = Possible[FMath::RandHelper(Possible.Num())];
+		OmenLeft = 35.f;
 	}
 }
 
@@ -291,9 +303,21 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 	const bool bRainW = Clock.Weather == EWeatherType::Rain || Event == ESapienEvent::Flood;
 	const bool bSnowW = Clock.Weather == EWeatherType::Snow;
 
-	// rain falls as snow in the snow country, and neither reaches the desert floor as snow
-	const float WantRain = bRainW && !bSnowStorm ? 1.f - C.Snow : 0.f;
-	const float WantSnow = bSnowStorm ? 1.f : bSnowW ? 0.7f * (1.f - C.Desert) : bRainW ? 0.6f * C.Snow : 0.f;
+	// clouds gather before anything falls; the omen of a storm already darkens the sky
+	const bool bForcedSky = FCString::Stristr(FCommandLine::Get(), TEXT("SapienWeather=")) || FCString::Stristr(FCommandLine::Get(), TEXT("SapienEvent="));
+	const ESapienEvent Omen = Clock.Omen;
+	const float WantOvercast = bRainW || bSnowW || bSnowStorm || bEruption || Omen == ESapienEvent::Flood || Omen == ESapienEvent::Snowstorm ? 1.f
+		: Clock.Weather == EWeatherType::Cloudy ? 0.7f : Clock.Weather == EWeatherType::Foggy || bSandStorm ? 0.55f : Omen == ESapienEvent::Sandstorm ? 0.4f : 0.f;
+	Clock.Overcast = bForcedSky ? WantOvercast : FMath::FInterpConstantTo(Clock.Overcast, WantOvercast, DeltaSeconds, 1.f / 20.f);
+	const float Gathered = FMath::SmoothStep(0.45f, 0.95f, Clock.Overcast);
+
+	// altitude: cold air up high turns rain to snow, and cloud sitting on the heights drizzles
+	const float High = FMath::SmoothStep(1500.f, 5000.f, static_cast<float>(Eye.Z));
+	const float Cold = High * (Season == ESapienSeason::Winter ? 1.2f : Season == ESapienSeason::Summer ? 0.3f : 0.8f);
+	const float Frozen = FMath::Max(C.Snow, FMath::SmoothStep(0.45f, 0.75f, Cold));
+	const float Falling = bRainW ? 1.f : Clock.Weather == EWeatherType::Cloudy ? 0.35f * FMath::SmoothStep(0.6f, 1.f, High) : 0.f;
+	const float WantRain = !bSnowStorm ? Falling * (1.f - Frozen) * Gathered : 0.f;
+	const float WantSnow = Gathered * (bSnowStorm ? 1.f : bSnowW ? (0.7f + 0.3f * High) * (1.f - C.Desert) : 0.8f * Falling * Frozen);
 	RainNow = FMath::FInterpConstantTo(RainNow, WantRain, DeltaSeconds, 0.35f);
 	SnowNow = FMath::FInterpConstantTo(SnowNow, WantSnow, DeltaSeconds, 0.35f);
 	DustNow = FMath::FInterpConstantTo(DustNow, bSandStorm ? 1.f : 0.f, DeltaSeconds, 0.25f);
@@ -321,20 +345,30 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 
 	// ------------------------------------------------------------ ground: wet, snow, season
 	Wetness = FMath::Clamp(Wetness + DeltaSeconds * (RainNow > 0.1f ? RainNow / 25.f : Clock.Weather == EWeatherType::Sunny ? -1.f / 45.f : -1.f / 120.f), 0.f, 1.f);
-	const float Base = Season == ESapienSeason::Winter ? 0.55f : 0.f;
+	Puddle = FMath::Clamp(Puddle + DeltaSeconds * (RainNow > 0.1f ? RainNow / 90.f : -1.f / (Clock.Weather == EWeatherType::Sunny ? 100.f : 260.f)), 0.f, 1.f);
+	const float Base = FMath::Max(Season == ESapienSeason::Winter ? 0.5f : 0.f, Season == ESapienSeason::Summer ? 0.f : 0.45f * High * (Season == ESapienSeason::Winter ? 1.f : 0.3f));
 	const float WantCover = SnowNow > 0.1f ? 1.f : Base;
 	const float Rate = SnowNow > 0.1f ? SnowNow / (bSnowStorm ? 20.f : 60.f) : Season == ESapienSeason::Summer ? 1.f / 30.f : 1.f / 100.f;
 	SnowCover = FMath::FInterpConstantTo(SnowCover, WantCover, DeltaSeconds, Rate);
 	if (FCString::Stristr(FCommandLine::Get(), TEXT("SapienWeather=")) || FCString::Stristr(FCommandLine::Get(), TEXT("SapienEvent=")))
 	{
 		SnowCover = WantCover; // a held state starts settled
-		Wetness = RainNow > 0.1f ? 1.f : Wetness;
+		Wetness = WantRain > 0.1f ? 1.f : Wetness;
+		Puddle = WantRain > 0.1f ? 1.f : Puddle;
+		RainNow = WantRain;
+		SnowNow = WantSnow;
+		SnowCover = WantSnow > 0.1f ? 1.f : SnowCover;
 	}
+	// leaves turn and fade back over a minute, not in one frame
+	const float WantAutumn = Season == ESapienSeason::Autumn ? 1.f : 0.f;
+	AutumnNow = FCString::Stristr(FCommandLine::Get(), TEXT("SapienSeason=")) ? WantAutumn : FMath::FInterpConstantTo(AutumnNow, WantAutumn, DeltaSeconds, 1.f / 60.f);
 	if (Params)
 	{
 		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Wetness"), Wetness);
 		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("SnowCover"), SnowCover * (1.f - C.Desert));
-		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Autumn"), Season == ESapienSeason::Autumn ? 1.f : 0.f);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Autumn"), AutumnNow);
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Puddle"), Puddle * (1.f - 0.9f * C.Desert));
+		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Rain"), RainNow);
 		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Drought"), Event == ESapienEvent::Drought ? 1.f : 0.f);
 		UKismetMaterialLibrary::SetScalarParameterValue(this, Params, TEXT("Wind"), bSnowStorm || bSandStorm ? 5.f : bRainW ? 2.2f : 1.f);
 	}
@@ -394,9 +428,8 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 	}
 
 	// ------------------------------------------------------------ clouds and lightning
-	const float WantCloud = bRainW || bSnowW || bSnowStorm || Clock.Weather == EWeatherType::Cloudy || bEruption ? 1.f : 0.f;
-	CloudNow = FMath::FInterpConstantTo(CloudNow, WantCloud, DeltaSeconds, 0.2f);
-	Clouds->SetVisibility(CloudNow > 0.5f);
+	CloudNow = Clock.Overcast;
+	Clouds->SetVisibility(CloudNow > 0.3f && CloudNow < 0.9f);
 
 	if (FlashLeft > 0.f)
 	{
@@ -409,7 +442,7 @@ void ASapienWeatherFX::Tick(float DeltaSeconds)
 
 	// ------------------------------------------------------------ summer heat: shimmer, mirage, glare
 	const float Summer = Season == ESapienSeason::Summer ? 1.f : Season == ESapienSeason::Winter ? 0.f : 0.25f;
-	const bool bHot = (Clock.Weather == EWeatherType::Sunny || Clock.Weather == EWeatherType::Clear) && Event != ESapienEvent::SolarEclipse;
+	const bool bHot = (Clock.Weather == EWeatherType::Sunny || Clock.Weather == EWeatherType::Clear) && Event != ESapienEvent::SolarEclipse && Clock.Overcast < 0.3f;
 	const float Noon = FMath::SmoothStep(0.15f, 0.55f, SunUp);
 	const float Heat = bHot ? FMath::Clamp(FMath::Max(Summer, C.Desert * 0.8f) * (1.f - C.Snow) * Noon * (1.f + 0.6f * C.Desert), 0.f, 1.6f) : 0.f;
 	if (HazeMID)

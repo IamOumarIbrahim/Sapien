@@ -73,8 +73,14 @@ float brk = saturate((nA*0.6 + nB*0.4 - 0.22) * 2.4) - 0.5;
 #define SHARP(w) saturate((saturate(w) + brk*3.0*saturate(w)*(1.0-saturate(w)) - 0.5)*1.7 + 0.5)
 float wRock = SHARP(VC.r), wSnow = SHARP(VC.g), wAsh = SHARP(VC.b), wWet = saturate(VA);
 float wSand = SHARP(UV1.x), wFloor = SHARP(UV1.y), wIce = saturate(UV2.x), wDes = saturate(UV2.y);
-// falling snow settles on flat ground first, in patches
-float cover = saturate((Cover*1.35 - 0.35*nB) * smoothstep(0.55, 0.9, N.z) * 1.4);
+// UV0.x = how hollow the ground is (0.5 flat, 1 deep dip, 0 sharp ridge), from the terrain grid
+float hollow = UV0.x * 2.0 - 1.0;
+// snow drifts into dips and lies deeper up high; ridges are scoured and steep faces shed it
+float depth = Cover * (0.85 + 1.0*smoothstep(1200.0, 4500.0, P.z) + 1.1*hollow);
+float cover = smoothstep(0.0, 0.35, depth*1.5 - 0.25 - 0.55*nB - 0.25*nA) * smoothstep(0.55, 0.88, N.z);
+// puddles fill the lowest flat spots first and spread as the rain goes on
+float pwet = Puddle * (0.55 + 1.6*saturate(hollow) + 0.9*(nA - 0.5) + 0.5*(nB - 0.5));
+float puddle = smoothstep(0.42, 0.56, pwet) * smoothstep(0.975, 0.997, N.z) * (1.0 - cover);
 float wet = max(wWet, Wetness*0.8);
 // banks: mud and gravel share the waterside in patches; gravel and mud patches also break up open ground
 float nG = Texture2DSampleGrad(NoiseTex, View.MaterialTextureBilinearWrapedSampler, wp/13.0, ddx(wp/13.0), ddy(wp/13.0)).r;
@@ -84,6 +90,73 @@ float bank = smoothstep(0.08, 0.55, wWet + brk*0.5);
 float flatG = smoothstep(0.93, 0.99, N.z);
 float wMud = saturate(max(bank * smoothstep(0.42, 0.56, nG), flatG * smoothstep(0.66, 0.76, nH + brk*0.15) * 0.85)) * open;
 float wGrav = saturate(max(bank * (1.0 - smoothstep(0.42, 0.56, nG)), smoothstep(0.68, 0.78, nG*0.5 + (1.0-nH)*0.5 + brk*0.2) * 0.9)) * open;
+// footprints pressed into snow or soft ground, painted by the game into a window around the player
+float2 tuv = (P.xy - TrackRect.xy) * TrackRect.z;
+float inWin = step(0.0, tuv.x) * step(tuv.x, 1.0) * step(0.0, tuv.y) * step(tuv.y, 1.0);
+float soft = saturate(cover + max(Wetness*0.55, wMud*0.5));
+float print = Texture2DSampleLevel(Tracks, TracksSampler, tuv, 0).r * inWin * soft;
+"""
+
+
+# Close-range relief shared by colour, normal and roughness: stones, grit, cracks and small height shifts.
+# Procedural, so it never repeats; it fades out by pixel size before it can shimmer, and lies under snow and water.
+DETAIL = """
+struct FD {
+  static float4 H(float2 i) { float4 q = frac(i.xyxy * float4(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return frac((q.xxyz + q.yzzw) * q.zywx); }
+  // value noise in x, its gradient in yz
+  static float3 V(float2 p) {
+    float2 i = floor(p), f = frac(p), u = f*f*(3.0 - 2.0*f), du = 6.0*f*(1.0 - f);
+    float a = H(i).x, b = H(i + float2(1,0)).x, c = H(i + float2(0,1)).x, d = H(i + float2(1,1)).x;
+    return float3(a + (b-a)*u.x + (c-a)*u.y + (a-b-c+d)*u.x*u.y, du * (float2(b-a, c-a) + (a-b-c+d)*u.yx));
+  }
+  // one angular, half-buried stone per cell at most: slope in xy, coverage in z, shade in w
+  static float4 Stone(float2 p, float amount) {
+    float2 i = floor(p); float4 h = H(i), h2 = H(i + 71.7);
+    if (h2.x > amount) return 0;
+    float r = 0.17 + 0.21*h.z*h.z;
+    float2 d = frac(p) - 0.5 - (h.xy - 0.5)*(0.86 - 2.0*r);
+    float a = h2.y*6.2832; float2 ax = float2(cos(a), sin(a)), ay = float2(-ax.y, ax.x);
+    float2 l = float2(dot(d, ax), dot(d, ay) * (1.0 + 0.6*h2.z)) / r;
+    // chipped, faceted outline and a rough top, so none of them reads as a round disc
+    float3 n1 = V(l*1.9 + h.xy*31.0), n2 = V(l*1.9 + h.zw*57.0);
+    l += (float2(n1.x, n2.x) - 0.5) * 0.65;
+    float t = lerp(length(l), max(abs(l.x), abs(l.y)) + 0.35*min(abs(l.x), abs(l.y)), 0.65);
+    float inside = smoothstep(1.0, 0.68, t);
+    float2 out2 = ax*l.x + ay*l.y*(1.0 + 0.6*h2.z);
+    float2 g = -out2 * (0.5 + 1.1*smoothstep(0.45, 1.0, t)) + (n1.yz + n2.yz) * 0.35;
+    return float4(g * step(t, 1.0), inside, saturate(h.w*0.75 + n1.x*0.4 - 0.05));
+  }
+  // distance to the nearest border between irregular plates
+  static float Crack(float2 p) {
+    float2 i = floor(p), f = frac(p); float a = 8.0, b = 8.0;
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+      float2 o = float2(x, y); float d = length(o + H(i + o).xy - f);
+      if (d < a) { b = a; a = d; } else b = min(b, d);
+    }
+    return b - a;
+  }
+};
+float px = max(length(fwidth(P.xy)), 0.001);   // centimetres per pixel
+float flatK = smoothstep(0.72, 0.9, N.z);
+float bare = (1.0 - cover) * (1.0 - wSnow) * (1.0 - wIce) * (1.0 - puddle);
+float3 wob = FD::V(P.xy/9.0), wob2 = FD::V(P.xy/9.0 + 37.1);
+float2 warp = float2(wob.x, wob2.x) - 0.5;
+float stones = 0.16 + 0.04*wFloor - 0.08*wSand + 0.22*wRock + 0.40*wAsh + 0.70*wGrav - 0.06*wMud;
+stones = saturate(stones * (0.3 + 1.4*nB)) * flatK * bare;
+float4 cobble = FD::Stone(P.xy/19.0 + warp*0.35, stones*0.8);
+float4 grit = FD::Stone(P.xy/5.5 + warp*0.55 + 19.3, saturate(stones*1.6 + 0.12*bare*flatK));
+cobble.xyz *= saturate((5.0 - px)/3.0);
+grit.xyz *= saturate((1.8 - px)/1.2);
+float stone = max(cobble.z, grit.z);
+float tone = cobble.z > grit.z ? cobble.w : grit.w;
+float2 slope = cobble.z > 0.01 ? cobble.xy : grit.xy;
+// cracks open in drying mud, parched ground and bare rock
+float dryK = saturate(max(wMud*(1.0 - wet), max(Drought, wDes*(1.0 - wSand))) + 0.55*wRock) * smoothstep(0.35, 0.6, nA + 0.15) * flatK * bare;
+float crack = 0;
+if (dryK > 0.01 && px < 3.0) crack = (1.0 - smoothstep(0.0, 0.055 + px/34.0, FD::Crack(P.xy/34.0 + warp*0.5))) * dryK * saturate((3.0 - px)/1.5) * (1.0 - stone);
+// gentle humps and hollows a few centimetres high
+float2 hump = (FD::V(P.xy/47.0).yz * 0.16 + FD::V(P.xy/16.0 + 5.2).yz * 0.11) * flatK * bare * saturate((14.0 - px)/10.0) * (1.0 - 0.6*wSand);
+float grainK = (1.0 - cover) * (1.0 - puddle) * (1.0 - wIce) * saturate((2.5 - px)/1.8);
 """
 
 
@@ -117,17 +190,24 @@ def build_terrain():
     wpos = g.node(unreal.MaterialExpressionWorldPosition)
     vnorm = g.node(unreal.MaterialExpressionVertexNormalWS)
     vc = g.node(unreal.MaterialExpressionVertexColor)
+    uv0 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0)
     uv1 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
     uv2 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=2)
     noise = g.texobj("T_Highland_Rock_Rough", linear=True)
-    common = [("P", wpos, ""), ("N", vnorm, ""), ("VC", vc, ""), ("VA", vc, "A"),
+    common = [("UV0", uv0, ""), ("P", wpos, ""), ("N", vnorm, ""), ("VC", vc, ""), ("VA", vc, "A"),
               ("UV1", uv1, ""), ("UV2", uv2, ""), ("NoiseTex", noise, "")]
 
     mpc = eal.load_asset("/Game/Environment/Weather/MPC_Weather")
-    for pin, pname in (("Cover", "SnowCover"), ("Wetness", "Wetness"), ("Drought", "Drought")):
+    for pin, pname in (("Cover", "SnowCover"), ("Wetness", "Wetness"), ("Drought", "Drought"), ("Puddle", "Puddle"), ("Rain", "Rain")):
         param = g.node(unreal.MaterialExpressionCollectionParameter, collection=mpc)
         param.set_editor_property("parameter_name", pname)
         common.append((pin, param, ""))
+
+    tracks = g.node(unreal.MaterialExpressionTextureObjectParameter, parameter_name="Tracks",
+                    texture=unreal.load_asset("/Engine/EngineResources/Black"),
+                    sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    rect = g.node(unreal.MaterialExpressionVectorParameter, parameter_name="TrackRect", default_value=unreal.LinearColor(0, 0, 0, 0))
+    common += [("Tracks", tracks, ""), ("TrackRect", rect, "RGBA")]
 
     def textures(suffix, **kw):
         return [(f"{s}{suffix}", g.texobj(f"T_{l}_{suffix}", **kw), "") for l, s in zip(LAYERS, SHORT)]
@@ -150,7 +230,7 @@ float3 pf = float3(pn.x*0.211 - pn.y*0.119, pn.x*0.119 + pn.y*0.211, pn.z*0.243)
 SamplerState S = View.MaterialTextureBilinearWrapedSampler;
 """
 
-    color = WEIGHTS + helpers + """
+    color = WEIGHTS + helpers + DETAIL + """
 #define ALB(t) lerp(FT::Tri(t, S, pn, bl).rgb, FT::Tri(t, S, pf, bl).rgb, 0.45)
 #define MUTE(v, k) lerp(dot(v, float3(0.3, 0.59, 0.11)).xxx, v, k)
 // meadow drifts between greener and drier over tens of metres instead of one mustard tone
@@ -185,11 +265,26 @@ float far = dot(Texture2DSample(GrassDiff, S, float2(wp.x*0.8 - wp.y*0.6, wp.x*0
 c *= lerp(0.86, 1.14, saturate(far*4.0));
 float macro = Texture2DSample(NoiseTex, S, wp/137.0).g;
 c *= lerp(0.80, 1.18, saturate((macro - 0.25)*2.0));
+// close-up grain: the gravel scan divided by its own average, so it adds texture but no blotches or baked shade
+float3 grain = FT::Tri(GravelDiff, S, P*0.01/1.1, bl).rgb;
+float mean = dot(Texture2DSampleLevel(GravelDiff, S, float2(0.5, 0.5), 16.0).rgb, float3(0.3, 0.59, 0.11));
+c *= lerp(1.0, clamp(dot(grain, float3(0.3, 0.59, 0.11)) / max(mean, 0.01), 0.55, 1.6), grainK * (0.4 - 0.2*wSand));
+// stones take the soil's colour with their own mineral speckle and a dirty contact edge
+float3 pebble = lerp(dot(c, float3(0.3, 0.59, 0.11)) * float3(1.08, 1.0, 0.9), c, 0.65) * lerp(0.75, 1.45, tone*tone);
+float speck = dot(FT::Tri(RockDiff, S, P*0.01/0.45, bl).rgb, float3(0.3, 0.59, 0.11));
+speck /= max(dot(Texture2DSampleLevel(RockDiff, S, float2(0.5, 0.5), 16.0).rgb, float3(0.3, 0.59, 0.11)), 0.01);
+pebble *= lerp(1.0, clamp(speck, 0.55, 1.6), 0.75);
+c = lerp(c, pebble, smoothstep(0.25, 0.85, stone));
+c *= 1.0 - 0.35*saturate(4.0*stone*(1.0 - stone));
+c *= 1.0 - 0.55*crack;
 if (cover > 0.001) c = lerp(c, saturate(ALB(SnowDiff) * 1.12), cover);
 c *= lerp(1.0, 0.45, wet * (1.0 - max(wSnow, cover)));
+// muddy standing water, and compacted shaded snow or churned earth inside a print
+c = lerp(c, c*0.35 + float3(0.018, 0.013, 0.008), puddle);
+c *= lerp(float3(1.0,1.0,1.0), lerp(float3(0.55,0.50,0.45), float3(0.62,0.69,0.80), cover), print);
 return c;
 """
-    normal = WEIGHTS + helpers + """
+    normal = WEIGHTS + helpers + DETAIL + """
 // whiteout triplanar normal mapping, output in world space
 #define NRM(t, p2, dx2, dy2) UnpackNormalMap(Texture2DSampleGrad(t, S, p2, dx2, dy2)).xyz
 float3 dx = ddx(pn), dy = ddy(pn);
@@ -208,9 +303,46 @@ float3 wn = N;
 wn += bl.z * float3(tz.x, tz.y, 0);
 wn += bl.x * float3(0, tx.x + big.x, tx.y + big.y);
 wn += bl.y * float3(ty.x + big.x, 0, ty.y + big.y);
-return normalize(wn);
+wn = normalize(wn);
+// tiled detail overlay, about a metre across
+float3 q = P*0.01/1.1, qx = ddx(q), qy = ddy(q);
+float gk = grainK * (1.0 - 0.6*wSand) * 0.7;
+if (gk > 0.01) {
+  float2 gz = NRM(GravelNorm, q.xy, qx.xy, qy.xy).xy * gk;
+  wn += bl.z * float3(gz, 0);
+  if (bl.x > 0.01) wn += bl.x * gk * float3(0, NRM(GravelNorm, q.yz, qx.yz, qy.yz).xy);
+  if (bl.y > 0.01) { float2 gy = NRM(GravelNorm, q.xz, qx.xz, qy.xz).xy * gk; wn += bl.y * float3(gy.x, 0, gy.y); }
+}
+// crack walls tip inwards, stones bulge out, the ground rolls a little
+float2 sx = ddx(P.xy), sy = ddy(P.xy);
+float det = sx.x*sy.y - sx.y*sy.x;
+float2 cg = abs(det) > 0.000001 ? float2(sy.y*ddx(crack) - sx.y*ddy(crack), sx.x*ddy(crack) - sy.x*ddx(crack)) / det : float2(0, 0);
+wn.xy += -slope*min(stone*3.0, 1.0) - hump + clamp(cg*1.2, -0.8, 0.8);
+wn = normalize(wn);
+// fresh snow smooths the ground under it
+wn = normalize(lerp(wn, N, cover*0.55));
+if (inWin > 0.5 && soft > 0.01) {
+  float e = 1.5/1024.0;
+  float hx = Texture2DSampleLevel(Tracks, TracksSampler, tuv + float2(e,0), 0).r - Texture2DSampleLevel(Tracks, TracksSampler, tuv - float2(e,0), 0).r;
+  float hy = Texture2DSampleLevel(Tracks, TracksSampler, tuv + float2(0,e), 0).r - Texture2DSampleLevel(Tracks, TracksSampler, tuv - float2(0,e), 0).r;
+  wn = normalize(wn + float3(hx, hy, 0) * 1.6 * soft);
+}
+if (puddle > 0.001) {
+  // still water lies flat; raindrops ring it
+  float2 rip = 0;
+  if (Rain > 0.01) for (int k = 0; k < 2; k++) {
+    float2 q = P.xy/22.0 + k*17.3; float2 id = floor(q);
+    float h = frac(sin(dot(id, float2(127.1, 311.7)))*43758.5);
+    float t = frac(Time*1.3 + h);
+    float2 d = frac(q) - 0.5 - (float2(h, frac(h*71.3)) - 0.5)*0.4;
+    float r = length(d);
+    rip += normalize(d + 0.0001) * sin((r - t*0.5)*55.0) * smoothstep(0.08, 0.0, abs(r - t*0.5)) * (1.0 - t) * Rain;
+  }
+  wn = normalize(lerp(wn, float3(rip*0.35, 1.0), puddle));
+}
+return wn;
 """
-    rough = WEIGHTS + helpers + """
+    rough = WEIGHTS + helpers + DETAIL + """
 #define RGH(t) FT::Tri(t, S, pn, bl).r
 float r = RGH(GrassRough);
 r = lerp(r, RGH(FloorRough), wFloor);
@@ -222,13 +354,16 @@ r = max(r, 0.7);
 r = lerp(r, RGH(MudRough) * 0.6, wMud);
 r = lerp(r, 0.55, wSnow);
 r = lerp(r, 0.22, wIce);
+r = lerp(r, r*0.86, stone);
+r = lerp(r, 0.95, crack);
 r = lerp(r, 0.55, cover);
-// puddle sheen collects in flat ground while it rains
-float puddle = Wetness * smoothstep(0.985, 0.999, N.z) * smoothstep(0.55, 0.75, nA);
-return lerp(lerp(r, 0.28, wet * (1.0 - max(wSnow, cover))), 0.04, puddle * (1.0 - cover));
+r = lerp(r, 0.28, wet * (1.0 - max(wSnow, cover)));
+r = lerp(r, 0.75, print);
+return lerp(r, 0.03, puddle);
 """
     nc = g.custom(color, common + textures("Diff"), 3)
-    nn = g.custom(normal, common + textures("Norm", normal=True), 3)
+    time = g.node(unreal.MaterialExpressionTime)
+    nn = g.custom(normal, common + [("Time", time, "")] + textures("Norm", normal=True), 3)
     nr = g.custom(rough, common + textures("Rough", linear=True), 1)
     mel.connect_material_property(nc, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(nn, "", unreal.MaterialProperty.MP_NORMAL)

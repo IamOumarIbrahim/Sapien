@@ -41,6 +41,10 @@ struct SAPIEN_API FSapienClock
 	EWeatherType Weather = EWeatherType::Clear;
 	ESapienEvent CurrentEvent = ESapienEvent::None;
 	ESapienDifficulty Difficulty = ESapienDifficulty::Normal;
+	/** 0 open sky to 1 solid storm deck. Eased by the weather, read by the sky. */
+	float Overcast = 0.f;
+	/** A disaster that is on its way: the land gives warning before it starts. */
+	ESapienEvent Omen = ESapienEvent::None;
 
 	float GetDifficultyMultiplier() const
 	{

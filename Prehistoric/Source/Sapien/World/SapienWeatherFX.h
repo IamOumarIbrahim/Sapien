@@ -34,6 +34,16 @@ public:
 	/** A lightning flash. The audio subsystem calls this and plays the thunder after it. */
 	static void Flash(const UWorld* World, float Strength);
 
+	/** What is falling and lying right now, for the immersion layer. */
+	float GetRain() const { return RainNow; }
+	float GetSnow() const { return SnowNow; }
+	float GetDust() const { return DustNow; }
+	float GetAsh() const { return AshNow; }
+	float GetWetness() const { return Wetness; }
+	float GetSnowCover() const { return SnowCover; }
+	/** Brightness of the lightning flash this frame, 0 when dark. */
+	float GetFlash() const { return FlashLeft > 0.32f || (FlashLeft > 0.08f && FlashLeft < 0.2f) ? FlashStrength : 0.f; }
+
 private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> FallMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> EmberMaterial;
@@ -62,7 +72,7 @@ private:
 	bool bAuto = true;
 	float NextChange = 150.f, EventLeft = 0.f, FireScan = 0.f, FlashLeft = 0.f, FlashStrength = 0.f;
 	float RainNow = 0.f, SnowNow = 0.f, DustNow = 0.f, AshNow = 0.f, CloudNow = 0.f, FogNow = 0.008f;
-	float Wetness = 0.f, SnowCover = 0.f, WaterOffset = 0.f;
+	float Wetness = 0.f, SnowCover = 0.f, WaterOffset = 0.f, Puddle = 0.f, AutumnNow = 0.f, OmenLeft = 0.f;
 	FVector LastShake = FVector::ZeroVector;
 
 	UProceduralMeshComponent* MakeParticles(FName Name, UMaterialInterface* Material, int32 Count, float Box, float Height);

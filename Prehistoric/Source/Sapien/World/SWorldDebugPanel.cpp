@@ -1,6 +1,8 @@
 #include "World/SWorldDebugPanel.h"
 #include "World/SapienClockSubsystem.h"
 #include "World/SapienBiomeWorld.h"
+#include "Lab/SapienModelLab.h"
+#include "Kismet/GameplayStatics.h"
 #include "UI/SapienDisplaySettings.h"
 #include "SapienCharacter.h"
 #include "EngineUtils.h"
@@ -460,6 +462,18 @@ void SWorldDebugPanel::Construct(const FArguments& InArgs, USapienClockSubsystem
 					if (APlayerController* PC = World->GetFirstPlayerController())
 						if (ASapienCharacter* Char = Cast<ASapienCharacter>(PC->GetPawn()))
 							Char->ToggleFlyMode();
+			return FReply::Handled();
+		})
+	];
+	const bool bInLab = SapienLab::bActive;
+	FlyRow->AddSlot().AutoWidth().Padding(2)
+	[
+		SNew(SButton).IsFocusable(false).Text(FText::FromString(bInLab ? TEXT("Back to World") : TEXT("Model Lab")))
+		.OnClicked_Lambda([this, bInLab]()
+		{
+			if (USapienClockSubsystem* Owner = Subsystem.Get())
+				UGameplayStatics::OpenLevel(Owner->GetWorld(), FName(bInLab ? TEXT("/Game/Maps/L_TestPath") : SapienLab::Map), true,
+					bInLab ? TEXT("SapienPlay") : TEXT("SapienLab?SapienPlay"));
 			return FReply::Handled();
 		})
 	];
