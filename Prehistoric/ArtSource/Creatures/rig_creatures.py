@@ -406,13 +406,26 @@ def animate(key, cfg, a, B, J, spine, s, half_w, H, flank, belly):
         return Vector((0, -rolled.y*1.0, height - rolled.z))
 
     def death(t):
-        rot = {}; k = float(smooth(.1, .8, np.array(t)))
-        add(rot, 'neck', Y, .5*math.sin(math.pi*min(t*2, 1)) + .1*k); add(rot, 'head', Y, .15*k)
-        if key in ('Deer','Ibex'): add(rot, 'neck', Z, .5*k); add(rot, 'head', Z, .3*k)
+        rot = {}
+        # torso topples with gravity (slow, then fast), bounces once on impact; neck and head follow late
+        fall = min(max((t-.08)/.55, 0.0), 1.0)**2.2
+        k = fall - .06*math.sin(math.pi*min(max((t-.63)/.2, 0.0), 1.0))
+        late = float(smooth(.4, .92, np.array(t)))
+        add(rot, 'neck', Y, .5*math.sin(math.pi*min(t*2, 1)))
+        # after the roll the ground lies towards the animal's right: yaw neck and head down until they rest on it
+        reach = max(float(np.linalg.norm(spine[5]-spine[3])), 1e-3)
+        drop = math.asin(min(.9, flank*.85/reach))
+        if not (sprawl or biped):
+            add(rot, 'neck', Z, -drop*.75*late); add(rot, 'head', Z, -drop*.35*late)
+        add(rot, 'neck', Y, .2*late); add(rot, 'head', Y, .15*late)
+        if key in ('Lioness','Sabertooth'):
+            # the source cat is modelled with its head carried high and turned
+            add(rot, 'neck', Z, -.35*late); add(rot, 'neck', Y, .35*late); add(rot, 'head', Z, -.3*late)
         for n in legs:
             sgn = -1 if n[0] == 'F' else 1
             add(rot, f'{n}_upper', Y, sgn*.25*k); add(rot, f'{n}_lower', Y, -sgn*.35*k)
-            add(rot, f'{n}_upper', X, (-.12 if n[1] == 'L' else .24)*k)
+            add(rot, f'{n}_upper', X, (-.2 if n[1] == 'L' else .12)*late)
+        for i in range(4): add(rot, f'tail{i}', Z, -.18*late)
         return rot, lying(rot, k)
 
     def sleep(t):

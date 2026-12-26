@@ -109,7 +109,7 @@ void SpawnSapienWildlife(UWorld& World)
 			continue;
 		}
 		// Group counts are per 400 m strip of the old map; the square world is three strips deep.
-		for (int32 Group = 0; Group < FMath::RoundToInt(Herd.Groups * 3.6f); ++Group)
+		for (int32 Group = 0; Group < FMath::RoundToInt(Herd.Groups * 4.6f); ++Group)
 		{
 			for (int32 Attempt = 0; Attempt < 4000; ++Attempt)
 			{
