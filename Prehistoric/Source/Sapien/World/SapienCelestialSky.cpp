@@ -69,6 +69,16 @@ ASapienCelestialSky::ASapienCelestialSky()
 	CoronaPlaneComp->SetCastShadow(false);
 	CoronaPlaneComp->SetRelativeScale3D(FVector(720.f)); // r_limb=0.200 -> exact fit around 36.1 Moon disc!
 
+	RaysComp = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SolarRays"));
+	RaysComp->SetupAttachment(Root);
+	RaysComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	RaysComp->SetCastShadow(false);
+	RaysComp->SetRelativeScale3D(FVector(1150.f));
+	RaysComp->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RaysFinder(TEXT("/Game/Environment/Weather/M_CoronaRays.M_CoronaRays"));
+	if (PlaneFinder.Succeeded()) RaysComp->SetStaticMesh(PlaneFinder.Object);
+	if (RaysFinder.Succeeded()) RaysComp->SetMaterial(0, RaysFinder.Object);
+
 	if (SphereFinder.Succeeded())
 	{
 		StarDomeComp->SetStaticMesh(SphereFinder.Object);
@@ -143,6 +153,8 @@ void ASapienCelestialSky::BeginPlay()
 	if (UMaterialInterface* M = StarDomeComp->GetMaterial(0)) StarMID = StarDomeComp->CreateDynamicMaterialInstance(0, M);
 	if (UMaterialInterface* M = CoronaPlaneComp->GetMaterial(0)) CoronaMID = CoronaPlaneComp->CreateDynamicMaterialInstance(0, M);
 
+	if (UMaterialInterface* M = RaysComp->GetMaterial(0)) RaysMID = RaysComp->CreateDynamicMaterialInstance(0, M);
+
 	{
 		TActorIterator<ADirectionalLight> It(GetWorld());
 		if (It)
@@ -181,7 +193,7 @@ void ASapienCelestialSky::BeginPlay()
 	{
 		if (USkyAtmosphereComponent* Air = It->GetComponent())
 		{
-			Air->SetAerialPespectiveViewDistanceScale(3.0f);
+			Air->SetAerialPespectiveViewDistanceScale(1.6f);
 		}
 	}
 	// Height fog and haze follow the weather: see ASapienWeatherFX.
@@ -291,7 +303,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 
 	const float SunElev = static_cast<float>(CurrentSunDir.Z);
 	const float MoonElev = static_cast<float>(CurrentMoonDir.Z);
-	const float DayFactor = FMath::SmoothStep(-0.08f, 0.16f, SunElev);
+	const float DayFactor = FMath::SmoothStep(-0.10f, 0.20f, SunElev);
 	const float IllumFrac = bLunarEclipse ? 1.0f : (0.5f * (1.f - FMath::Cos(PhaseRad)));
 
 	const bool bHideDayNewMoon = (!bSolarEclipse && DayFactor > 0.25f && IllumFrac < 0.08f);
@@ -316,8 +328,16 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	CoronaPlaneComp->SetVisibility(bSolarEclipse);
 	if (CoronaMID)
 	{
-		CoronaMID->SetScalarParameterValue(TEXT("CoronaIntensity"), bSolarEclipse ? 2.45f : 0.f);
+		const float T = World->GetTimeSeconds();
+		const float Breathe = 1.f + 0.14f * FMath::PerlinNoise1D(T * 0.9f) + 0.07f * FMath::PerlinNoise1D(T * 4.3f);
+		CoronaMID->SetScalarParameterValue(TEXT("CoronaIntensity"), bSolarEclipse ? 2.45f * Breathe : 0.f);
 	}
+	RaysComp->SetRelativeLocation(CurrentSunDir * (MoonOrbitRadiusCm + 8000.f));
+	RaysComp->SetRelativeRotation(FRotationMatrix::MakeFromZ(-CurrentSunDir).Rotator());
+	RaysComp->SetVisibility(bSolarEclipse);
+	if (RaysMID) RaysMID->SetScalarParameterValue(TEXT("Amount"), bSolarEclipse ? 1.f : 0.f);
+	const float WantCover = bSolarEclipse ? 1.f : 0.f;
+	SolarCover = SolarCover < 0.f || bAuditOverrideActive ? WantCover : FMath::FInterpConstantTo(SolarCover, WantCover, DeltaSeconds, 1.f / 5.f);
 
 	// Hide Sun photosphere completely during Totality!
 	SunMeshComp->SetVisibility(!bSolarEclipse && SunElev > -0.05f);
@@ -355,8 +375,9 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		else
 		{
 			MoonMID->SetVectorParameterValue(TEXT("MoonTint"), FLinearColor(0.97f, 0.97f, 0.95f, 1.f));
-			MoonMID->SetScalarParameterValue(TEXT("Earthshine"), 0.032f);
-			MoonMID->SetScalarParameterValue(TEXT("MoonEmissive"), 1.04f);
+			const float Seen = FMath::SmoothStep(0.005f, 0.12f, IllumFrac);
+			MoonMID->SetScalarParameterValue(TEXT("Earthshine"), 0.028f * Seen);
+			MoonMID->SetScalarParameterValue(TEXT("MoonEmissive"), 1.04f * Seen);
 			MoonMID->SetScalarParameterValue(TEXT("UmbraAmount"), 0.0f);
 		}
 	}
@@ -366,7 +387,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	ShadowMoonDir = CurrentMoonDir;
 
 	// 4. SUN DISC + DIRECTIONAL LIGHT (single disc, 0.000 deg offset, zero totality leak!)
-	const float WeatherDim = FMath::Lerp(1.f, 0.1f, Clock.Overcast); // a storm deck swallows the sun and its hard shadows
+	const float WeatherDim = FMath::Lerp(1.f, 0.05f, FMath::Pow(Clock.Overcast, 0.8f)); // a storm deck swallows the sun and its hard shadows
 	const float GoldenFactor = FMath::SmoothStep(-0.04f, 0.14f, SunElev) * (1.f - FMath::SmoothStep(0.20f, 0.42f, SunElev));
 
 	if (SunMID)
@@ -384,11 +405,13 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		{
 			SunActor->SetActorRotation((-ShadowSunDir).Rotation());
 			DLC->SetAtmosphereSunDiskColorScale(FLinearColor::Black);
-			DLC->SetAtmosphereSunLight(!bSolarEclipse);
+			DLC->SetAtmosphereSunLight(SolarCover < 0.99f);
+			// wider source when low or behind cloud: longer, softer penumbrae
+			DLC->SetLightSourceAngle(1.8f + 1.4f * GoldenFactor + 7.f * Clock.Overcast);
 			const FLinearColor WarmHorizon(1.0f, 0.58f, 0.26f, 1.f);
 			const FLinearColor CrispDay(1.0f, 0.96f, 0.89f, 1.f);
 			DLC->SetLightColor(FMath::Lerp(WarmHorizon, CrispDay, FMath::SmoothStep(0.06f, 0.36f, SunElev)));
-			DLC->SetIntensity(bSolarEclipse ? 0.0f : (9.5f * FMath::Max(DayFactor, GoldenFactor * 0.65f) * WeatherDim));
+			DLC->SetIntensity((1.f - SolarCover) * 9.5f * FMath::Max(DayFactor, GoldenFactor * 0.65f) * FMath::SmoothStep(-0.07f, 0.01f, SunElev) * WeatherDim);
 			DLC->BloomScale = FMath::Lerp(0.18f, 0.44f, GoldenFactor);
 			DLC->SetCastShadows(DLC->Intensity > 0.01f); // no shadow pass for a dark light
 		}
@@ -399,19 +422,21 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	{
 		const float MoonAbove = FMath::SmoothStep(-0.04f, 0.16f, MoonElev);
 		const float NightFactor = 1.f - DayFactor;
-		const float PhasePower = FMath::Max(FMath::Pow(IllumFrac, 1.85f), 0.12f);
-		const float MoonLux = (bLunarEclipse ? 0.65f : (0.28f + 2.65f * PhasePower)) * MoonAbove * NightFactor * WeatherDim;
-		MoonLightComp->SetWorldRotation((-ShadowMoonDir).Rotation());
-		MoonLightComp->SetLightColor(bLunarEclipse ? FLinearColor(0.85f, 0.24f, 0.09f) : FLinearColor(0.55f, 0.65f, 1.0f));
-		MoonLightComp->SetIntensity(bSolarEclipse ? 0.f : MoonLux);
-		// Starlight and airglow: with the moon down the land still needs a faint cool light from above.
-		const float StarLux = 0.16f * NightFactor * NightFactor * WeatherDim;
-		if (!bSolarEclipse && MoonLux < StarLux)
-		{
-			MoonLightComp->SetWorldRotation(FRotator(-55.f, 30.f, 0.f));
-			MoonLightComp->SetIntensity(StarLux);
-		}
-		MoonLightComp->SetVisibility(!bSolarEclipse && FMath::Max(MoonLux, StarLux) > 0.01f); // by day the moon costs nothing
+		// Lux follows the lit fraction continuously: nothing from a new moon, and no floor or step.
+		const float PhaseLux = bLunarEclipse ? 0.22f : 2.9f * FMath::Pow(IllumFrac, 1.6f);
+		const float MoonLux = PhaseLux * MoonAbove * NightFactor * WeatherDim * (1.f - SolarCover);
+		// Starlight and airglow are always there; one light carries both, so blend colour and direction by share.
+		const float StarLux = 0.07f * NightFactor * NightFactor * FMath::Max(WeatherDim, 0.3f) * (1.f - SolarCover);
+		const float Total = MoonLux + StarLux;
+		const float Share = Total > KINDA_SMALL_NUMBER ? MoonLux / Total : 0.f;
+		const FVector StarDir = FRotator(55.f, 210.f, 0.f).Vector();
+		const FVector Dir = FMath::Lerp(StarDir, ShadowMoonDir, FMath::SmoothStep(0.f, 1.f, Share)).GetSafeNormal(KINDA_SMALL_NUMBER, StarDir);
+		MoonLightComp->SetWorldRotation((-Dir).Rotation());
+		const FLinearColor MoonCol = bLunarEclipse ? FLinearColor(0.85f, 0.24f, 0.09f) : FLinearColor(0.55f, 0.65f, 1.0f);
+		MoonLightComp->SetLightColor(FMath::Lerp(FLinearColor(0.45f, 0.55f, 0.85f), MoonCol, Share));
+		MoonLightComp->SetLightSourceAngle(2.2f);
+		MoonLightComp->SetIntensity(Total);
+		MoonLightComp->SetVisibility(Total > 0.004f); // by day the moon costs nothing
 	}
 
 	// 6. CONTINUOUS DOUBLE-PRECISION SIDEREAL STAR ROTATION (15.041 deg/hr around 36 deg celestial pole, zero midnight jump!)
@@ -436,7 +461,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 		const float NightStars = 1.f - FMath::SmoothStep(-0.22f, -0.01f, SunElev);
 		const float EclipseStars = bSolarEclipse ? 0.45f : 0.f;
 		const float MoonWash = FMath::Lerp(1.0f, 0.36f, IllumFrac * FMath::Clamp(MoonElev * 3.5f, 0.f, 1.f));
-		const float WeatherVis = (Clock.Weather == EWeatherType::Clear || Clock.Weather == EWeatherType::Sunny) ? 1.0f : 0.15f;
+		const float WeatherVis = FMath::Lerp(1.f, 0.04f, FMath::SmoothStep(0.05f, 0.85f, Clock.Overcast)) * (Clock.Weather == EWeatherType::Foggy ? 0.3f : 1.f);
 		StarMID->SetScalarParameterValue(TEXT("StarIntensity"), FMath::Max(NightStars * MoonWash, EclipseStars) * WeatherVis * 1.48f);
 
 		if (bSolarEclipse)
@@ -465,7 +490,7 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	{
 		if (USkyLightComponent* SLC = Sky->GetLightComponent())
 		{
-			if (bSolarEclipse)
+			if (SolarCover > 0.99f)
 			{
 				SLC->SetIntensity(0.42f);
 				SLC->SetLightColor(FLinearColor(0.28f, 0.42f, 0.78f));
@@ -473,12 +498,13 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 			}
 			else
 			{
-				const float NightSkyInt = bLunarEclipse ? 0.38f : (0.42f + 0.50f * IllumFrac + 0.35f * TwilightFactor);
+				const float MoonUp = FMath::SmoothStep(-0.04f, 0.16f, MoonElev);
+				const float NightSkyInt = bLunarEclipse ? 0.32f : (0.20f + 0.70f * IllumFrac * MoonUp + 0.45f * TwilightFactor);
 				const float DaySkyInt = FMath::Lerp(1.6f, 2.5f, GoldenFactor); // more sky fill: gentler shadows
-				SLC->SetIntensity(FMath::Lerp(NightSkyInt, DaySkyInt, DayFactor));
+				SLC->SetIntensity(FMath::Lerp(FMath::Lerp(NightSkyInt, DaySkyInt, DayFactor), 0.42f, SolarCover));
 				const FLinearColor NightSkyCol = bLunarEclipse ? FLinearColor(0.55f, 0.24f, 0.18f)
 					: FMath::Lerp(FLinearColor(0.36f, 0.52f, 0.88f), FLinearColor(0.50f, 0.58f, 0.90f), TwilightFactor);
-				const FLinearColor DaySkyCol = FMath::Lerp(FLinearColor::White, FLinearColor(1.0f, 0.84f, 0.68f), GoldenFactor);
+				const FLinearColor DaySkyCol = FMath::Lerp(FLinearColor::White, FLinearColor(0.78f, 0.86f, 1.0f), GoldenFactor);
 				SLC->SetLightColor(FMath::Lerp(FMath::Lerp(NightSkyCol, DaySkyCol, DayFactor), FLinearColor(0.62f, 0.70f, 0.82f), Clock.Overcast * 0.8f));
 				const FLinearColor NightBounce = FLinearColor(0.065f, 0.090f, 0.150f, 1.f);
 				const FLinearColor GoldenBounce = FLinearColor(0.24f, 0.22f, 0.24f, 1.f); // Subtle cool shadow + warm atmospheric perspective!
@@ -490,15 +516,15 @@ void ASapienCelestialSky::UpdateCelestialBodies(float DeltaSeconds)
 	if (ExposurePPComp)
 	{
 		float TargetBias = 0.0f;
-		if (bSolarEclipse)
+		if (SolarCover > 0.99f)
 		{
 			TargetBias = 0.30f; // Crisp dark totality silhouette + readable twilight terrain!
 		}
 		else
 		{
-			const float NightBias = bLunarEclipse ? 1.1f : 1.15f; // dark-adapted eyes: night stays playable
+			const float NightBias = bLunarEclipse ? 0.9f : FMath::Lerp(0.35f, 1.15f, IllumFrac * FMath::SmoothStep(-0.04f, 0.16f, MoonElev)); // a moonless night stays dark
 			const float DayBias = FMath::Lerp(0.15f, 0.9f, GoldenFactor);
-			TargetBias = FMath::Lerp(NightBias, DayBias, DayFactor);
+			TargetBias = FMath::Lerp(FMath::Lerp(NightBias, DayBias, DayFactor), 0.30f, SolarCover);
 		}
 		ExposurePPComp->Settings.AutoExposureMinBrightness = 1.0f;
 		ExposurePPComp->Settings.AutoExposureMaxBrightness = 1.0f;

@@ -11,7 +11,7 @@ UENUM()
 enum class ESapienMoonPhase : uint8 { NewMoon, Waxing, FullMoon, Waning };
 
 UENUM()
-enum class EWeatherType : uint8 { Clear, Rain, Snow, Sunny, Cloudy, Foggy };
+enum class EWeatherType : uint8 { Clear, Rain, Snow, Sunny, Cloudy, Foggy, Overcast };
 
 UENUM()
 enum class ESapienDifficulty : uint8 { Casual, Normal, Hardcore };
