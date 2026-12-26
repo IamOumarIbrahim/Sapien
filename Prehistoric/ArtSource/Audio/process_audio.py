@@ -114,3 +114,6 @@ print("wrote", len(list(OUT.glob('*.wav'))), "files; missing:", missing)
 # eating and drinking cues are cut by their own script (this one empties wav/ first)
 import runpy
 runpy.run_path(str(HERE / "fetch_consume_audio.py"), run_name="__main__")
+
+# survival cues (breaths, thunder, drinking, landings) replace the takes cut above
+runpy.run_path(str(HERE / "build_survival_audio.py"), run_name="__main__")

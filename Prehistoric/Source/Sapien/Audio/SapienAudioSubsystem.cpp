@@ -38,6 +38,8 @@ namespace
 		TEXT("swim_stroke"), TEXT("splash"), TEXT("surface_gasp"), TEXT("drown"), TEXT("bubbles"), TEXT("breath_hard"), TEXT("breath_tired"),
 		TEXT("shiver"), TEXT("heartbeat"), TEXT("stomach"), TEXT("cough"), TEXT("yawn"), TEXT("grunt_jump"), TEXT("grunt_hurt"), TEXT("death"), TEXT("land"),
 		TEXT("swing"), TEXT("hit_flesh"), TEXT("pickup"), TEXT("inventory"), TEXT("craft"), TEXT("fire_start"),
+		TEXT("breath_calm"), TEXT("breath_jog"), TEXT("breath_cold"), TEXT("breath_thin"), TEXT("breath_hurt"), TEXT("breath_pant"), TEXT("breath_hold"),
+		TEXT("chatter"), TEXT("ear_ring"), TEXT("tension"), TEXT("thunder_far"), TEXT("land_hard"), TEXT("land_soft"), TEXT("water_slap"),
 		TEXT("eat_tear"), TEXT("eat_chew"), TEXT("swallow"), TEXT("water_scoop"), TEXT("drink_sip"), TEXT("water_drip") };
 
 	/** Voice of one species. Reach in metres, seconds between idle calls. */
@@ -185,17 +187,60 @@ void USapienAudioSubsystem::Cue(const UObject* Context, FName Name, float Volume
 	}
 }
 
-void USapienAudioSubsystem::Play2D(FName Name, float Volume, float Pitch)
+UAudioComponent* USapienAudioSubsystem::Play2D(FName Name, float Volume, float Pitch)
 {
 	USoundWave* Wave = Pick(Name);
-	const float Gain = Volume * CVarVolume.GetValueOnGameThread() * FSapienAudioSettings::Get().EffectsGain();
-	if (!Wave || Gain <= 0.f) return;
+	const bool bOwn = Name == TEXT("ear_ring") || Name == TEXT("grunt_hurt") || Name == TEXT("death") || Name.ToString().StartsWith(TEXT("breath"));
+	const float Gain = Volume * CVarVolume.GetValueOnGameThread() * FSapienAudioSettings::Get().EffectsGain() * (bOwn ? 1.f : 1.f - 0.6f * FMath::Min(Duck, 1.f));
+	if (!Wave || Gain <= 0.f) return nullptr;
 	++Played.FindOrAdd(Name);
-	if (UAudioComponent* C = UGameplayStatics::SpawnSound2D(this, Wave, Gain, Pitch); C && bUnderwater)
+	UAudioComponent* C = UGameplayStatics::SpawnSound2D(this, Wave, Gain, Pitch);
+	if (C && !bOwn && (bUnderwater || Duck > 0.15f))
 	{
 		C->SetLowPassFilterEnabled(true);
 		C->SetLowPassFilterFrequency(900.f);
 	}
+	return C;
+}
+
+void USapienAudioSubsystem::Impact(float Severity)
+{
+	Duck = FMath::Max(Duck, Severity * 1.6f);
+	if (Severity > 0.45f) Play2D(TEXT("ear_ring"), 0.25f + 0.35f * Severity);
+}
+
+void USapienAudioSubsystem::Landing(ESapienSurface Surface, float Speed, float Depth)
+{
+	const float Hard = FMath::Clamp(Speed / 1200.f, 0.25f, 1.f);
+	const float Pitch = FMath::FRandRange(0.92f, 1.08f);
+	switch (Surface)
+	{
+	case ESapienSurface::Water:
+		Play2D(TEXT("splash"), Hard, Pitch);
+		if (Speed > 1300.f) Play2D(TEXT("water_slap"), Hard, Pitch);
+		break;
+	case ESapienSurface::Snow:
+	case ESapienSurface::Mud:
+		Play2D(TEXT("land_soft"), Hard, Pitch);
+		break;
+	case ESapienSurface::Rock:
+	case ESapienSurface::Dirt:
+		Play2D(TEXT("land"), Hard * 0.8f, Pitch);
+		if (Speed > 800.f) Play2D(TEXT("land_hard"), Hard, Pitch);
+		break;
+	default:
+		Play2D(TEXT("land"), Hard * 0.7f, Pitch * 0.92f);
+		if (Speed > 1100.f) Play2D(TEXT("land_soft"), Hard * 0.6f, Pitch);
+		break;
+	}
+}
+
+void USapienAudioSubsystem::SuspendBody()
+{
+	if (BreathVoice) BreathVoice->Stop();
+	Stride = Exertion = 0.f;
+	BreathIn = 2.f;
+	bWasFalling = false;
 }
 
 void USapienAudioSubsystem::PlayAt(FName Name, const FVector& Location, float Volume, float Reach, float Pitch)
@@ -255,12 +300,13 @@ void USapienAudioSubsystem::UpdateLoops(float DeltaTime)
 			if (!C) continue;
 			++Played.FindOrAdd(L.Name);
 		}
-		C->SetVolumeMultiplier(FMath::Max(0.001f, L.Volume * Master));
+		const bool bInner = L.Name == TEXT("heartbeat") || L.Name == TEXT("tension");
+		C->SetVolumeMultiplier(FMath::Max(0.001f, L.Volume * Master * (bInner ? 1.f : 1.f - 0.7f * FMath::Min(Duck, 1.f))));
 		if (L.bSpatial) C->SetWorldLocation(L.Location);
 		// Under water everything from above is muffled.
-		const bool bMuffle = bUnderwater && L.Name != TEXT("bed_underwater") && L.Name != TEXT("heartbeat");
+		const bool bMuffle = (bUnderwater && L.Name != TEXT("bed_underwater") && !bInner) || (Duck > 0.15f && !bInner);
 		C->SetLowPassFilterEnabled(bMuffle);
-		if (bMuffle) C->SetLowPassFilterFrequency(500.f);
+		if (bMuffle) C->SetLowPassFilterFrequency(bUnderwater ? 500.f : 700.f);
 	}
 }
 
@@ -294,6 +340,7 @@ void USapienAudioSubsystem::Tick(float DeltaTime)
 			Delayed.RemoveAt(i);
 		}
 	}
+	Duck = FMath::Max(0.f, Duck - 0.45f * DeltaTime);
 	TickWater(DeltaTime, *Player);
 	TickAmbience(DeltaTime, *Player, ClockSub->Clock);
 	TickBody(DeltaTime, *Player, ClockSub->Clock);
@@ -404,13 +451,14 @@ void USapienAudioSubsystem::TickAmbience(float DeltaTime, const ASapienCharacter
 	const bool bViolent = Event == ESapienEvent::VolcanoEruption || Event == ESapienEvent::Earthquake || Event == ESapienEvent::Sandstorm;
 	// Animals hush in rain, snow, fog and during disasters.
 	const float Life = (bViolent ? 0.f : 1.f) * (bRain ? 0.25f : bSnow ? 0.15f : Clock.Weather == EWeatherType::Foggy ? 0.6f : 1.f) * (bWinter ? 0.4f : 1.f);
-	const float Birds = Life * (bEclipse ? 0.f : 1.f);
+	const float Hush = (1.f - 0.8f * Tension) * (Player.HealthBar < 30.f ? 0.35f : 1.f);
+	const float Birds = Life * Hush * (bEclipse ? 0.f : 1.f);
 	const float Dark = bEclipse ? 1.f : Night; // a solar eclipse fools the crickets
 
 	Loop(TEXT("Dawn"), TEXT("bed_dawn"), Dawn * Birds * (0.35f + 0.5f * ForestAround) * (1.f - 0.6f * Coast));
 	Loop(TEXT("ForestDay"), TEXT("bed_forest_day"), Day * Birds * FMath::Clamp(ForestAround * 1.4f, 0.f, 1.f) * 0.7f);
 	Loop(TEXT("Meadow"), TEXT("bed_meadow"), Day * Birds * (1.f - ForestAround) * (Temperate + 0.3f * Highland) * 0.45f * (bWinter ? 0.f : 1.f));
-	Loop(TEXT("Night"), TEXT("bed_night"), Dark * Life * (1.f - 0.8f * Highland) * (bWinter ? 0.1f : 0.65f));
+	Loop(TEXT("Night"), TEXT("bed_night"), Dark * Life * Hush * (1.f - 0.8f * Highland) * (bWinter ? 0.1f : 0.65f));
 	Loop(TEXT("Cicadas"), TEXT("bed_cicadas"), Day * Birds * (Event == ESapienEvent::Drought ? 0.8f : FMath::Max(Coast * 0.3f, Climate.Desert * 0.55f)));
 
 	const float Storm = bSnow && Event == ESapienEvent::Snowstorm ? 1.f : bSnow ? 0.6f : bRain ? 0.35f : Clock.Weather == EWeatherType::Cloudy ? 0.2f : 0.f;
@@ -439,7 +487,7 @@ void USapienAudioSubsystem::TickAmbience(float DeltaTime, const ASapienCharacter
 	{
 		const float Far = FMath::FRand();
 		ASapienWeatherFX::Flash(GetWorld(), 1.f - 0.6f * Far);
-		Delayed.Emplace(0.3f + Far * 4.f, [this, Far] { Play2D(TEXT("thunder"), 1.f - 0.6f * Far, FMath::FRandRange(0.85f, 1.05f)); });
+		Delayed.Emplace(0.3f + Far * 4.f, [this, Far] { Play2D(Far < 0.45f ? TEXT("thunder") : TEXT("thunder_far"), 1.f - 0.45f * Far, FMath::FRandRange(0.88f, 1.06f)); });
 	}
 
 	// Single calls from somewhere out there. Each has a place, a direction and a distance.
@@ -498,16 +546,8 @@ void USapienAudioSubsystem::TickBody(float DeltaTime, const ASapienCharacter& Pl
 	const float Depth = Under.Water - Feet;
 
 	// Surface underfoot.
-	FName Step = TEXT("step_grass");
-	const T::Vertex& V = *Under.V;
-	const UPrimitiveComponent* Floor = Move->CurrentFloor.HitResult.GetComponent();
-	const FString On = Floor ? Floor->GetName() : FString();
-	if (Depth > 8.f) Step = TEXT("step_water");
-	else if (On.StartsWith(TEXT("Outcrop")) || On.StartsWith(TEXT("Talus")) || On.StartsWith(TEXT("Mossy")) || On.StartsWith(TEXT("Shore")) || V.Rock > 0.5f || V.Ice > 0.5f) Step = TEXT("step_rock");
-	else if (V.Snow > 0.35f) Step = TEXT("step_snow");
-	else if (V.Sand > 0.5f) Step = TEXT("step_sand");
-	else if (V.Ash > 0.4f || V.Wet > 0.6f) Step = TEXT("step_dirt");
-	else if (V.Forest > 0.4f) Step = TEXT("step_leaves");
+	static const TCHAR* StepNames[] = { TEXT("step_rock"), TEXT("step_dirt"), TEXT("step_grass"), TEXT("step_leaves"), TEXT("step_sand"), TEXT("step_snow"), TEXT("step_dirt"), TEXT("step_water") };
+	const FName Step = Depth > 8.f ? FName(TEXT("step_water")) : FName(StepNames[static_cast<int32>(Player.SurfaceBelow())]);
 
 	if (bFalling)
 	{
@@ -517,16 +557,9 @@ void USapienAudioSubsystem::TickBody(float DeltaTime, const ASapienCharacter& Pl
 	}
 	else if (bWasFalling)
 	{
-		bWasFalling = false;
-		const float Hard = FMath::Clamp(FallSpeed / 900.f, 0.3f, 1.f);
-		if (Depth > 40.f) Play2D(TEXT("splash"), Hard);
-		else
-		{
-			Play2D(Step, Hard);
-			Play2D(TEXT("land"), Hard * 0.7f);
-		}
+		bWasFalling = false; // the landing itself is sounded by the character's impact
 	}
-	else if (Speed > 20.f && Depth <= 130.f)
+	else if (Speed > 20.f && Depth <= 130.f && !Player.bDead && Move->IsMovingOnGround())
 	{
 		const bool bCrouch = Player.bIsCrouched;
 		Stride += Speed * DeltaTime;
@@ -540,33 +573,42 @@ void USapienAudioSubsystem::TickBody(float DeltaTime, const ASapienCharacter& Pl
 		}
 	}
 
-	// Breathing follows exertion, which lingers after the running stops.
-	const float Winded = 1.f - Player.StaminaBar / FMath::Max(1.f, Player.MaxStaminaBar);
-	const float Want = FMath::Max(Winded, Speed > 350.f ? 0.6f : 0.f);
-	Exertion = FMath::FInterpTo(Exertion, Want, DeltaTime, Want > Exertion ? 0.8f : 0.25f);
-	const bool bTired = Player.FatigueBar <= 25.f;
-	Loop(TEXT("BreathHard"), TEXT("breath_hard"), bUnderwater ? 0.f : FMath::Clamp((Exertion - 0.25f) * 1.1f, 0.f, 0.8f));
-	Loop(TEXT("BreathTired"), TEXT("breath_tired"), bUnderwater || Exertion > 0.4f ? 0.f : bTired ? 0.35f : 0.f);
-
 	const float Health = Player.HealthBar / FMath::Max(1.f, Player.MaxHealthBar);
+	if (Player.bDead)
+	{
+		Loop(TEXT("Heart"), TEXT("heartbeat"), 0.f);
+		Loop(TEXT("Tension"), TEXT("tension"), 0.f);
+		if (!bSaidDeath)
+		{
+			bSaidDeath = true;
+			SuspendBody();
+			Play2D(TEXT("death"), 1.f);
+		}
+		return;
+	}
 	const float Fear = Player.SanityBar <= 15.f ? 0.5f : 0.f;
 	const float Choke = bUnderwater && (SubmergedFor > 15.f || Player.OxygenBar < 40.f) ? 0.9f : 0.f;
-	Loop(TEXT("Heart"), TEXT("heartbeat"), FMath::Max3(Health < 0.3f ? 0.9f * (1.f - Health) : 0.f, Fear, Choke));
+	Loop(TEXT("Heart"), TEXT("heartbeat"), FMath::Max(FMath::Max3(Health < 0.35f ? 0.95f * (1.f - Health) : 0.f, Fear, Choke), 0.55f * Tension));
+	Loop(TEXT("Tension"), TEXT("tension"), 0.6f * Tension);
+	TickBreath(DeltaTime, Player);
 
 	if (LastHealth >= 0.f)
 	{
 		const float Lost = LastHealth - Player.HealthBar;
-		if (Player.HealthBar <= 1.f && LastHealth > 1.f) Play2D(TEXT("death"), 1.f);
-		else if (Lost > 2.f) Play2D(TEXT("grunt_hurt"), FMath::Clamp(0.5f + Lost / 40.f, 0.5f, 1.f));
+		if (Lost > 2.f) Play2D(TEXT("grunt_hurt"), FMath::Clamp(0.5f + Lost / 40.f, 0.5f, 1.f), FMath::FRandRange(0.92f, 1.08f));
 		else if (Lost > 0.03f && Due(TEXT("Ache"), DeltaTime, 1.f, 3.f)) Play2D(TEXT("grunt_hurt"), 0.3f);
 	}
 	LastHealth = Player.HealthBar;
 
 	if (Player.FoodBar < 30.f && Due(TEXT("Stomach"), DeltaTime, 18.f, 45.f)) Play2D(TEXT("stomach"), 0.6f);
 	if ((Player.ThirstBar < 25.f || Player.GutHealthBar <= 40.f) && !bUnderwater && Due(TEXT("Cough"), DeltaTime, 14.f, 35.f)) Play2D(TEXT("cough"), 0.55f);
-	if (bTired && !bUnderwater && Exertion < 0.3f && Due(TEXT("Yawn"), DeltaTime, 30.f, 70.f)) Play2D(TEXT("yawn"), 0.6f);
-	const bool bCold = Player.BodyTemp <= 35.5f || (Clock.Weather == EWeatherType::Snow && !Clock.IsDay());
-	if (bCold && !bUnderwater && Due(TEXT("Shiver"), DeltaTime, 7.f, 16.f)) Play2D(TEXT("shiver"), 0.6f);
+	if (Player.FatigueBar <= 25.f && !bUnderwater && Exertion < 0.3f && Due(TEXT("Yawn"), DeltaTime, 30.f, 70.f)) Play2D(TEXT("yawn"), 0.6f);
+	if (!bUnderwater && Player.ShiverAmount > 0.1f)
+	{
+		const float Gap = FMath::Lerp(9.f, 3.f, Player.ShiverAmount);
+		if (Due(TEXT("Shiver"), DeltaTime, Gap, Gap * 1.6f)) Play2D(TEXT("shiver"), 0.4f + 0.4f * Player.ShiverAmount, FMath::FRandRange(0.93f, 1.07f));
+		if (Player.ShiverAmount > 0.3f && Due(TEXT("Chatter"), DeltaTime, Gap * 0.8f, Gap * 1.4f)) Play2D(TEXT("chatter"), 0.3f + 0.4f * Player.ShiverAmount, FMath::FRandRange(0.92f, 1.1f));
+	}
 	// A mind near breaking hears things that are not there.
 	if (Player.SanityBar <= 25.f && Due(TEXT("Phantom"), DeltaTime, 12.f, 30.f))
 	{
@@ -576,14 +618,47 @@ void USapienAudioSubsystem::TickBody(float DeltaTime, const ASapienCharacter& Pl
 	}
 }
 
+/** One breath at a time, its kind and pace set by the state of the body. */
+void USapienAudioSubsystem::TickBreath(float DeltaTime, const ASapienCharacter& Player)
+{
+	const float Speed = Player.IsFlyModeEnabled() ? 0.f : Player.GetVelocity().Size2D();
+	// Stamina lost to attacks is not running: it must not start the running breath.
+	const float Winded = 1.f - (Player.StaminaBar + Player.AttackStaminaDebt) / FMath::Max(1.f, Player.MaxStaminaBar);
+	const float Want = FMath::Clamp(FMath::Max(Winded, Speed > 350.f ? 0.6f : 0.f), 0.f, 1.f);
+	Exertion = FMath::FInterpTo(Exertion, Want, DeltaTime, Want > Exertion ? 0.8f : 0.25f);
+	if (bUnderwater || (BreathIn -= DeltaTime) > 0.f) return;
+
+	const float Health = Player.HealthBar / FMath::Max(1.f, Player.MaxHealthBar);
+	const TCHAR* Sound = TEXT("breath_calm");
+	float Gap = 4.2f, Volume = 0.1f;
+	if (Player.bIsCrouched && Tension > 0.45f) { Sound = TEXT("breath_hold"); Gap = 6.5f; Volume = 0.18f; }
+	else if (Exertion > 0.65f) { Sound = TEXT("breath_hard"); Gap = 1.35f; Volume = 0.55f; }
+	else if (Player.ShiverAmount > 0.25f) { Sound = TEXT("breath_cold"); Gap = 2.6f; Volume = 0.45f; }
+	else if (Health < 0.35f) { Sound = TEXT("breath_hurt"); Gap = 2.1f; Volume = 0.5f; }
+	else if (Player.Altitude > 0.45f) { Sound = TEXT("breath_thin"); Gap = 2.3f; Volume = 0.45f; }
+	else if (Player.HeatAmount > 0.25f) { Sound = TEXT("breath_pant"); Gap = 1.5f; Volume = 0.45f; }
+	else if (Player.FatigueBar <= 25.f) { Sound = TEXT("breath_tired"); Gap = 3.f; Volume = 0.35f; }
+	else if (Exertion > 0.25f) { Sound = TEXT("breath_jog"); Gap = 2.1f; Volume = 0.3f; }
+	BreathVoice = Play2D(Sound, Volume * FMath::FRandRange(0.85f, 1.15f), FMath::FRandRange(0.93f, 1.08f));
+	BreathIn = Gap * FMath::FRandRange(0.85f, 1.2f);
+}
+
 /** Voices and feet of the animals near the player, driven by what each one is doing. */
 void USapienAudioSubsystem::TickCreatures(float DeltaTime, const ASapienCharacter& Player)
 {
 	const FVector Ear = Player.GetActorLocation();
 	int32 Swarms = 0;
+	float Stalk = 0.f;
 	for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
 	{
 		ASapienEntityActor* A = *It;
+		if (A->IsAlive() && A->IsDangerous() && A->bHasHealth)
+		{
+			// A hunter closing in counts fully; one merely nearby only unsettles.
+			const float Near = 1.f - FMath::Clamp((FVector::Dist(A->GetActorLocation(), Ear) - 600.f) / 2400.f, 0.f, 1.f);
+			const bool bHunting = A->GetState() == ESapienCreatureState::Chase || A->GetState() == ESapienCreatureState::Attack;
+			Stalk = FMath::Max(Stalk, Near * (bHunting ? 1.f : 0.5f));
+		}
 		const FVector At = A->GetActorLocation();
 		const float Dist = FVector::Dist(At, Ear);
 		const ESapienEntityType Type = A->GetType();
@@ -662,6 +737,7 @@ void USapienAudioSubsystem::TickCreatures(float DeltaTime, const ASapienCharacte
 			}
 		}
 	}
+	Tension = FMath::FInterpTo(Tension, Stalk, DeltaTime, 0.8f);
 	for (; Swarms < 3; ++Swarms)
 	{
 		if (FLoop* L = Loops.Find(*FString::Printf(TEXT("Swarm%d"), Swarms))) L->Target = 0.f;

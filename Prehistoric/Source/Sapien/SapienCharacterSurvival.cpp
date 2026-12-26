@@ -15,9 +15,20 @@
 #include "World/SapienTerrainGen.h"
 #include "World/SapienBiomeWorld.h"
 #include "Lab/SapienModelLab.h"
+#include "SapienCameraManager.h"
+#include "SapienPlayerController.h"
+#include "Containers/Ticker.h"
+#include "Kismet/GameplayStatics.h"
 
 namespace
 {
+	const SapienTerrain::Vertex& VertexAt(const FVector& P)
+	{
+		namespace T = SapienTerrain;
+		return T::Get().Inner.At(FMath::Clamp(FMath::RoundToInt((P.X * 0.01f - T::X0) / T::Step), 0, T::NX - 1),
+			FMath::Clamp(FMath::RoundToInt((P.Y * 0.01f - T::Y0) / T::Step), 0, T::NY - 1));
+	}
+
 	/** Water surface height in cm at a world position, or a very low number on dry land. */
 	float WaterSurfaceAt(const FVector& P, float* OutGroundCm = nullptr, float* OutSand = nullptr)
 	{
@@ -48,6 +59,8 @@ void ASapienCharacter::TickWater(float DeltaSeconds)
 	if (bDeep && !Move->IsSwimming())
 	{
 		UnCrouch();
+		if (Move->IsFalling()) ResolveImpact(-Move->Velocity.Z); // no Landed() when a fall ends in deep water
+		if (bDead) return;
 		Move->SetMovementMode(MOVE_Swimming);
 		Move->Velocity.Z *= 0.3f;
 	}
@@ -92,29 +105,92 @@ void ASapienCharacter::TickWater(float DeltaSeconds)
 	Post.VignetteIntensity = 0.75f;
 }
 
-void ASapienCharacter::TickBody(float DeltaSeconds)
+void ASapienCharacter::TickEnvironment(float DeltaSeconds)
 {
 	const USapienClockSubsystem* ClockSub = GetWorld()->GetSubsystem<USapienClockSubsystem>();
+	if (!ClockSub || SapienLab::bActive) return;
+	const FSapienClock& C = ClockSub->Clock;
+	const FVector Here = GetActorLocation();
+	const SapienTerrain::Climate Climate = SapienTerrain::ClimateAt(Here.X * 0.01f, Here.Y * 0.01f);
+	const bool bSwim = GetCharacterMovement()->IsSwimming();
+	const ESapienEvent Event = C.CurrentEvent;
+	const bool bRain = C.Weather == EWeatherType::Rain;
+	const bool bSnowing = C.Weather == EWeatherType::Snow || Event == ESapienEvent::Snowstorm;
+	float Fire = 0.f;
+	for (TActorIterator<ASapienCampfireActor> It(GetWorld()); It; ++It)
+	{
+		Fire = FMath::Max(Fire, 1.f - FVector::Dist(Here, It->GetActorLocation()) / 600.f);
+	}
+
+	if ((ShadeCheckIn -= DeltaSeconds) <= 0.f)
+	{
+		ShadeCheckIn = 0.5f;
+		FHitResult Roof;
+		FCollisionQueryParams Query;
+		Query.AddIgnoredActor(this);
+		bShaded = VertexAt(Here).Forest > 0.45f
+			|| GetWorld()->LineTraceSingleByChannel(Roof, Here + FVector(0, 0, 100), Here + FVector(0, 0, 2500), ECC_Visibility, Query);
+	}
+
+	Altitude = FMath::Clamp((Here.Z - 3500.f) / 9500.f, 0.f, 1.f);
+	const bool bSun = C.IsDay() && (C.Weather == EWeatherType::Sunny || C.Weather == EWeatherType::Clear);
+
+	// Skin: rain and water soak it; fire, sun and time dry it.
+	const float Soak = bRain ? (bShaded ? 0.3f : 1.f) / 40.f : 0.f;
+	const float Dry = bRain ? Fire / 40.f : 1.f / 180.f + Fire / 25.f + (bSun ? 1.f / 90.f : 0.f);
+	Wetness = bSwim ? 1.f : FMath::Clamp(Wetness + (Soak - Dry) * DeltaSeconds, 0.f, 1.f);
+
+	const float Cold = Wetness * 2.f + (bSnowing ? 2.5f : 0.f) + (Event == ESapienEvent::Snowstorm ? 1.5f : 0.f) + (C.IsDay() ? 0.f : 1.f)
+		+ (C.GetSeason() == ESapienSeason::Winter ? 1.2f : 0.f) + Climate.Snow * 1.5f + Altitude * 3.f + (bSwim ? 2.5f : 0.f);
+	float Heat = (bSun ? 0.8f : 0.f) + (C.IsDay() ? Climate.Desert * 1.8f : 0.f) + (Event == ESapienEvent::Drought ? 1.5f : 0.f)
+		+ (C.GetSeason() == ESapienSeason::Summer && C.IsDay() ? 0.4f : 0.f);
+	Heat *= (bShaded ? 0.35f : 1.f) * (1.f - 0.7f * Wetness) * (1.f - Altitude);
+
+	float Target = FMath::Clamp(37.f - Cold + Heat, 31.f, 40.8f);
+	Target = FMath::Max(Target, FMath::Lerp(Target, 37.6f, FMath::Min(Fire * 2.f, 1.f)));
+	const float Rate = Fire > 0.f && BodyTemp < Target ? 0.08f : 0.012f + 0.02f * Wetness + (bSwim ? 0.03f : 0.f);
+	BodyTemp = FMath::FInterpTo(BodyTemp, Target, DeltaSeconds, Rate);
+
+	ShiverAmount = FMath::Clamp((36.2f - BodyTemp) / 3.f, 0.f, 1.f);
+	HeatAmount = FMath::Clamp((BodyTemp - 37.8f) / 2.2f, 0.f, 1.f);
+
+	const SapienTerrain::Vertex& V = VertexAt(Here);
+	const bool bDeepSnow = !bSwim && V.Snow > 0.6f;
+	const bool bMud = !bSwim && V.Wet > 0.6f && V.Sand < 0.5f && V.Snow < 0.35f;
+	EnvFoodMult = 1.f + FMath::Min(Cold, 5.f) * 0.12f;
+	EnvThirstMult = 1.f + Heat * 0.35f + HeatAmount * 0.6f + (Event == ESapienEvent::Drought && !bShaded ? 0.5f : 0.f);
+	EnvStaminaCost = 1.f + 0.8f * Altitude + (bDeepSnow ? 0.4f : bMud ? 0.25f : 0.f) + (bSwim ? 0.3f * ShiverAmount : 0.f);
+	EnvStaminaRegen = (1.f - 0.55f * Altitude) * (1.f - 0.5f * ShiverAmount) * (1.f - 0.4f * HeatAmount);
+	EnvSpeed = (1.f - 0.3f * ShiverAmount) * (1.f - 0.22f * HeatAmount) * (bDeepSnow ? 0.8f : bMud ? 0.85f : 1.f);
+	OxygenCap = MaxOxygenBar * (1.f - 0.45f * Altitude);
+
+	// Sand and snow storms push. The direction matches the drifting particles in SapienWeatherFX.
+	float Accel = 2048.f;
+	if (Event == ESapienEvent::Sandstorm || Event == ESapienEvent::Snowstorm)
+	{
+		const FVector Wind(0.95f, 0.316f, 0.f);
+		const float T = GetWorld()->GetTimeSeconds();
+		const float Gust = 1.f + 0.35f * FMath::Sin(T * 1.3f) * FMath::Sin(T * 0.47f);
+		const FVector Input = GetLastMovementInputVector().GetSafeNormal2D();
+		const float Into = FMath::Max(0.f, -float(FVector::DotProduct(Input, Wind)));
+		EnvSpeed *= 1.f - 0.35f * Into;
+		Accel *= 1.f - 0.65f * Into;
+		const bool bAir = GetCharacterMovement()->IsFalling();
+		if (!bSwim && (bAir || Input.IsNearlyZero()))
+		{
+			AddActorWorldOffset(Wind * (bAir ? 130.f : 40.f) * Gust * DeltaSeconds, true);
+		}
+	}
+	GetCharacterMovement()->MaxAcceleration = Accel;
+}
+
+void ASapienCharacter::TickBody(float DeltaSeconds)
+{
 	float FireWarmth = 0.f;
 	for (TActorIterator<ASapienCampfireActor> It(GetWorld()); It; ++It)
 	{
 		FireWarmth = FMath::Max(FireWarmth, 1.f - FVector::Dist(GetActorLocation(), It->GetActorLocation()) / 600.f);
 	}
-
-	// Body temperature drifts towards what the surroundings impose.
-	float Target = 37.f;
-	if (ClockSub)
-	{
-		const FSapienClock& C = ClockSub->Clock;
-		if (C.Weather == EWeatherType::Rain) Target -= 1.5f;
-		if (C.Weather == EWeatherType::Snow) Target -= 3.f;
-		if (C.Weather == EWeatherType::Sunny && C.IsDay()) Target += 0.8f;
-		if (!C.IsDay()) Target -= 1.2f;
-		if (C.GetSeason() == ESapienSeason::Winter) Target -= 1.5f;
-	}
-	if (GetCharacterMovement()->IsSwimming()) Target -= 3.f;
-	Target = FMath::Max(Target, FMath::Lerp(Target, 37.8f, FMath::Min(FireWarmth * 2.f, 1.f)));
-	BodyTemp = FMath::FInterpTo(BodyTemp, Target, DeltaSeconds, FireWarmth > 0.f ? 0.08f : 0.015f);
 
 	// A fed, watered body mends; rest means crouching still.
 	const bool bNourished = FoodBar > 40.f && ThirstBar > 40.f;
@@ -137,24 +213,207 @@ void ASapienCharacter::TickBody(float DeltaSeconds)
 
 	if (HealthBar <= 0.f)
 	{
-		Die();
+		FVector From;
+		Die(DamageSource(From));
 	}
 }
 
-/** No respawn design exists yet: wake up at the starting camp with the body partly restored. */
-void ASapienCharacter::Die()
+FString ASapienCharacter::DamageSource(FVector& OutFrom) const
 {
-	HealthBar = MaxHealthBar;
-	FoodBar = ThirstBar = 60.f;
-	FatigueBar = StaminaBar = 100.f;
-	OxygenBar = MaxOxygenBar;
-	GutHealthBar = SanityBar = 70.f;
-	BodyTemp = 37.f;
+	const FVector Here = GetActorLocation();
+	OutFrom = Here + GetActorForwardVector() * 100.f;
+	const ASapienEntityActor* Best = nullptr;
+	float BestDist = 700.f;
+	for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
+	{
+		const float D = FVector::Dist(It->GetActorLocation(), Here);
+		const bool bBiting = It->IsAlive() && It->IsDangerous() && (It->GetState() == ESapienCreatureState::Attack || D < 220.f);
+		if (bBiting && D < BestDist)
+		{
+			Best = *It;
+			BestDist = D;
+		}
+	}
+	if (Best)
+	{
+		OutFrom = Best->GetActorLocation();
+		return FString::Printf(TEXT("Killed by a %s"), *Best->EntityName);
+	}
+	if (OxygenBar <= 0.f) return GetCharacterMovement()->IsSwimming() ? TEXT("Drowned") : TEXT("Suffocated");
+	if (BodyTemp <= 34.f) return TEXT("Froze to death");
+	if (BodyTemp >= 39.5f) return TEXT("Died of heat exhaustion");
+	if (ThirstBar <= 0.f) return TEXT("Died of thirst");
+	if (FoodBar <= 0.f) return TEXT("Starved to death");
+	if (GutHealthBar <= 15.f) return TEXT("Died of gut sickness");
+	if (SanityBar <= 0.f) return TEXT("The mind gave out, then the body");
+	return TEXT("Died of their wounds");
+}
+
+void ASapienCharacter::TickDamage(float DeltaSeconds)
+{
+	StaggerLeft = FMath::Max(0.f, StaggerLeft - DeltaSeconds);
+	if (bDead) return;
+	// The wildlife code floors its bites at 1 HP, so 1 HP or less is a mortal wound.
+	const float Lost = LastHealthSeen - HealthBar;
+	const bool bMortal = HealthBar <= 1.f;
+	if (Lost >= 2.f || bMortal)
+	{
+		FVector From;
+		const FString Source = DamageSource(From);
+		if (Lost > 0.f) Hurt(Lost, From);
+		if (bMortal) Die(Source);
+	}
+	LastHealthSeen = HealthBar;
+}
+
+void ASapienCharacter::Hurt(float Lost, const FVector& From)
+{
+	const float Severity = FMath::Clamp(Lost / 35.f, 0.1f, 1.f);
+	const FVector Local = GetActorTransform().InverseTransformVectorNoScale((From - GetActorLocation()).GetSafeNormal2D());
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (ASapienCameraManager* Camera = PC ? Cast<ASapienCameraManager>(PC->PlayerCameraManager) : nullptr)
+	{
+		Camera->AddHit(Severity, FVector2D(Local.X, Local.Y));
+	}
+	if (USapienAudioSubsystem* Audio = GetWorld()->GetSubsystem<USapienAudioSubsystem>())
+	{
+		Audio->Impact(Severity);
+	}
+	if (Lost < 12.f) return;
+	StaggerLeft = 0.35f + 0.6f * Severity;
+	if (GetCharacterMovement()->IsMovingOnGround() && !From.Equals(GetActorLocation(), 1.f))
+	{
+		GetCharacterMovement()->Velocity = (GetActorLocation() - From).GetSafeNormal2D() * 350.f * Severity;
+	}
+	if (Lost >= 18.f)
+	{
+		// Hit-stop, timed in real seconds.
+		UGameplayStatics::SetGlobalTimeDilation(this, 0.1f);
+		TWeakObjectPtr<UWorld> World = GetWorld();
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([World](float)
+		{
+			if (World.IsValid()) UGameplayStatics::SetGlobalTimeDilation(World.Get(), 1.f);
+			return false;
+		}), 0.09f);
+	}
+}
+
+/** Permadeath: the body stays where it fell and nothing brings it back. */
+void ASapienCharacter::Die(const FString& Cause)
+{
+	if (bDead) return;
+	bDead = true;
+	DeathCause = Cause;
+	HealthBar = 0.f;
+	bWantsToSprint = bFlyUpHeld = bFlyDownHeld = false;
+	bInventoryOpen = bCraftingOpen = bAltHeld = false;
+	GrabReleased();
+	HeldMesh->SetVisibility(false);
 	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	UE_LOG(LogTemp, Display, TEXT("Death: %s after %.0f s"), *Cause, TimeAlive);
+	if (ASapienPlayerController* PC = Cast<ASapienPlayerController>(GetController()))
+	{
+		DisableInput(PC);
+		PC->ShowDeathScreen(Cause, TimeAlive);
+	}
+}
+
+ESapienSurface ASapienCharacter::SurfaceBelow(float* OutWaterDepthCm) const
+{
+	const FVector Here = GetActorLocation();
+	const float Feet = Here.Z - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	float Ground = 0.f;
-	WaterSurfaceAt(FVector::ZeroVector, &Ground);
-	SetActorLocation(FVector(0.f, 0.f, Ground + GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 50.f), false, nullptr, ETeleportType::TeleportPhysics);
-	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 6.f, FColor::White, TEXT("You collapsed and woke at the camp."));
+	const float Surface = WaterSurfaceAt(Here, &Ground);
+	// Depth of the water column, when the feet are in it or under its surface.
+	const float Depth = Surface > Ground && Feet < Surface + 20.f ? Surface - Ground : 0.f;
+	if (OutWaterDepthCm) *OutWaterDepthCm = Depth;
+	if (Depth > 8.f) return ESapienSurface::Water;
+	const UPrimitiveComponent* Floor = GetCharacterMovement()->CurrentFloor.HitResult.GetComponent();
+	FString On = Floor ? Floor->GetName() : FString();
+	FHitResult Hit;
+	FCollisionQueryParams Query;
+	Query.AddIgnoredActor(this);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Here, FVector(Here.X, Here.Y, Feet - 60.f), ECC_Visibility, Query) && Hit.GetComponent())
+	{
+		On = Hit.GetComponent()->GetName();
+	}
+	const SapienTerrain::Vertex& V = VertexAt(Here);
+	if (On.StartsWith(TEXT("Outcrop")) || On.StartsWith(TEXT("Talus")) || On.StartsWith(TEXT("Mossy")) || On.StartsWith(TEXT("Shore")) || V.Rock > 0.5f || V.Ice > 0.5f) return ESapienSurface::Rock;
+	if (V.Snow > 0.35f) return ESapienSurface::Snow;
+	if (V.Sand > 0.5f) return ESapienSurface::Sand;
+	if (V.Wet > 0.6f) return ESapienSurface::Mud;
+	if (V.Forest > 0.4f) return ESapienSurface::Leaves;
+	if (V.Ash > 0.4f || V.Desert > 0.5f) return ESapienSurface::Dirt;
+	return ESapienSurface::Grass;
+}
+
+float ASapienCharacter::FallDamage(float Speed, ESapienSurface Surface, float WaterDepthCm)
+{
+	// Deep water only hurts from a very great height, when its surface behaves like a floor.
+	if (Surface == ESapienSurface::Water && WaterDepthCm > 150.f)
+	{
+		return Speed <= 2000.f ? 0.f : (Speed - 2000.f) / 800.f * 70.f;
+	}
+	// Share of the impact speed the body still has to take.
+	float Passed = 1.f;
+	switch (Surface)
+	{
+	case ESapienSurface::Snow:
+	case ESapienSurface::Mud:    Passed = 0.68f; break;
+	case ESapienSurface::Sand:
+	case ESapienSurface::Grass:
+	case ESapienSurface::Leaves: Passed = 0.85f; break;
+	case ESapienSurface::Water:  Passed = FMath::Lerp(0.95f, 0.7f, FMath::Clamp(WaterDepthCm / 150.f, 0.f, 1.f)); break;
+	default: break;
+	}
+	// On hard ground: nothing up to about 2.5 m (7 m/s), death from about 13 m (16 m/s).
+	const float Over = FMath::Max(0.f, Speed * Passed - 700.f) / 900.f;
+	return 100.f * FMath::Pow(Over, 1.5f);
+}
+
+void ASapienCharacter::ResolveImpact(float Speed)
+{
+	if (bDead || bFlyMode || Speed < 450.f) return;
+	float Depth = 0.f;
+	const ESapienSurface Surface = SurfaceBelow(&Depth);
+	const float Damage = FallDamage(Speed, Surface, Depth);
+	const bool bHard = Surface == ESapienSurface::Rock || Surface == ESapienSurface::Dirt;
+	const bool bSoft = Surface == ESapienSurface::Snow || Surface == ESapienSurface::Mud || Surface == ESapienSurface::Sand;
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (ASapienCameraManager* Camera = PC ? Cast<ASapienCameraManager>(PC->PlayerCameraManager) : nullptr)
+	{
+		Camera->AddLanding(FMath::Clamp((Speed - 450.f) / 1100.f, 0.05f, 1.f) * (bHard ? 1.f : bSoft ? 0.45f : 0.7f));
+	}
+	if (USapienAudioSubsystem* Audio = GetWorld()->GetSubsystem<USapienAudioSubsystem>())
+	{
+		Audio->Landing(Surface, Speed, Depth);
+	}
+	UE_LOG(LogTemp, Display, TEXT("Fall: %.0f cm/s on surface %d, depth %.0f, damage %.1f"), Speed, int32(Surface), Depth, Damage);
+	if (Damage < 0.5f) return;
+	HealthBar = FMath::Max(0.f, HealthBar - Damage);
+	LastHealthSeen = HealthBar;
+	Hurt(Damage, GetActorLocation());
+	if (HealthBar <= 1.f) Die(FString::Printf(TEXT("Fell to their death (%.0f m/s impact)"), Speed / 100.f));
+}
+
+void ASapienCharacter::Landed(const FHitResult& Hit)
+{
+	const float Speed = -GetCharacterMovement()->Velocity.Z;
+	Super::Landed(Hit);
+	ResolveImpact(Speed);
+}
+
+void ASapienCharacter::SuspendForPause()
+{
+	bWantsToSprint = bFlyUpHeld = bFlyDownHeld = false;
+	StopJumping();
+	GrabReleased();
+	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+	if (USapienAudioSubsystem* Audio = GetWorld()->GetSubsystem<USapienAudioSubsystem>())
+	{
+		Audio->SuspendBody();
+	}
 }
 
 /** E on a fresh carcass eats from it; E facing fresh water drinks. */
