@@ -25,6 +25,9 @@ public:
 	/** Constructor */
 	ASapienPlayerController();
 
+	/** Permadeath end screen. The UI lane can replace the body with its own screen. */
+	void ShowDeathScreen(const FString& Cause, float SecondsAlive);
+
 protected:
 
 	/** Input Mapping Contexts */
@@ -58,6 +61,13 @@ protected:
 	/** Debug overlay, valid only while shown */
 	TSharedPtr<class SWidget> DebugPanel;
 	TSharedPtr<class SWidget> HudWidget;
+
+	/** Blood and frost drawn over the view. */
+	void AddBodyOverlay();
+	TSharedPtr<class SWidget> BodyOverlay;
+	TSharedPtr<class SWidget> DeathScreen;
+	TSharedPtr<struct FSlateBrush> EdgeBrush, FrostBrush;
+	UPROPERTY() TArray<TObjectPtr<class UTexture2D>> OverlayTextures;
 
 	void ToggleDebugPanel();
 	void HideDebugPanel();

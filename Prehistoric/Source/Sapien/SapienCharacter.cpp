@@ -258,7 +258,15 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		return;
 	}
 
+	TickDamage(DeltaSeconds);
+	if (bDead)
+	{
+		HealthBar = 0.f;
+		return;
+	}
+	TimeAlive += DeltaSeconds;
 	UpdateHeldItem();
+	TickEnvironment(DeltaSeconds);
 	TickWater(DeltaSeconds);
 	TickGrab();
 
@@ -345,11 +353,11 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		SanityBar = FMath::Clamp(SanityBar - (5.f / 300.f) * Mult * DeltaSeconds, 0.f, 100.f);
 	}
 
-	float ExtraFoodMult = 1.0f;
-	float ExtraThirstMult = 1.0f;
+	float ExtraFoodMult = EnvFoodMult;
+	float ExtraThirstMult = EnvThirstMult;
 	float ExtraFatigueMult = EncFatigueMult;
-	float ExtraStamRegenMult = 1.0f;
-	float ExtraWalkMult = EncWalkMult;
+	float ExtraStamRegenMult = EnvStaminaRegen;
+	float ExtraWalkMult = EncWalkMult * EnvSpeed;
 	bool bExtraCanSprint = bEncCanSprint;
 
 	if (ClockSub)
@@ -431,9 +439,10 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 	{
 		Move->NavAgentProps.bCanCrouch = true;
 		const bool bCanSprint = bExtraCanSprint && (FatigueState < EFatigueState::Exhausted) && (StaminaBar > 0.f);
+		const float Stagger = StaggerLeft > 0.f ? 0.45f : 1.f;
 		const float BaseWalk = (bWantsToSprint && bCanSprint) ? (600.f * EncRunMult) : 300.f;
-		Move->MaxWalkSpeed = BaseWalk * WalkMult * ExtraWalkMult;
-		Move->MaxSwimSpeed = 300.f * SwimMult;
+		Move->MaxWalkSpeed = BaseWalk * WalkMult * ExtraWalkMult * Stagger;
+		Move->MaxSwimSpeed = 300.f * SwimMult * (1.f - 0.3f * ShiverAmount);
 
 		const float Speed2D = Move->Velocity.Size2D();
 		if (Move->IsSwimming())
@@ -480,7 +489,12 @@ void ASapienCharacter::Tick(float DeltaSeconds)
 		}
 	}
 
+	// Thin air: the lungs cannot be filled past what the height allows.
+	if (OxygenBar > OxygenCap) OxygenBar = FMath::Max(OxygenCap, OxygenBar - 30.f * DeltaSeconds);
+	AttackStaminaDebt = FMath::Clamp(AttackStaminaDebt - 10.f * DeltaSeconds, 0.f, FMath::Max(0.f, MaxStaminaBar - StaminaBar));
+
 	TickBody(DeltaSeconds);
+	LastHealthSeen = HealthBar;
 }
 
 void ASapienCharacter::OnJumped_Implementation()
@@ -527,6 +541,7 @@ void ASapienCharacter::ConsumeFoodForAttack()
 	ThirstBar = FMath::Clamp(ThirstBar - 1.5f * Mult, 0.f, MaxThirstBar);
 	FatigueBar = FMath::Clamp(FatigueBar - 1.0f * Mult, 0.f, MaxFatigueBar);
 	ConsumeStamina(10.f);
+	AttackStaminaDebt += 10.f * EnvStaminaCost;
 	if (const UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		if (Move->IsSwimming())
@@ -547,7 +562,7 @@ EFatigueState ASapienCharacter::GetFatigueState() const
 
 void ASapienCharacter::ConsumeStamina(float Amount)
 {
-	StaminaBar = FMath::Clamp(StaminaBar - Amount, 0.f, MaxStaminaBar);
+	StaminaBar = FMath::Clamp(StaminaBar - Amount * EnvStaminaCost, 0.f, MaxStaminaBar);
 	StaminaRegenDelayRemaining = 1.5f;
 }
 
@@ -691,6 +706,7 @@ void ASapienCharacter::PerformHeavyAttack()
 	}
 	ConsumeFoodForAttack();
 	ConsumeStamina(15.f); // ConsumeFoodForAttack already takes 10, +15 = 25 total
+	AttackStaminaDebt += 15.f * EnvStaminaCost;
 	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.9f);
 	USapienAudioSubsystem::Cue(this, TEXT("grunt_jump"), 0.6f);
 	if (UWorld* World = GetWorld())

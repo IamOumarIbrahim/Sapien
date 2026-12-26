@@ -23,6 +23,8 @@ class UReverbEffect;
 class ASapienCharacter;
 class ASapienEntityActor;
 struct FSapienClock;
+class UAudioComponent;
+enum class ESapienSurface : uint8;
 
 /**
  * All sound in the game. It watches the character, creatures, clock and terrain, so gameplay code
@@ -43,7 +45,12 @@ public:
 	static void Cue(const UObject* Context, FName Name, float Volume = 1.f);
 	/** Plays a random variant at a place in the world. Reach is the distance in cm at which it fades out. */
 	void PlayAt(FName Name, const FVector& Location, float Volume, float Reach, float Pitch = 1.f);
-	void Play2D(FName Name, float Volume, float Pitch = 1.f);
+	UAudioComponent* Play2D(FName Name, float Volume, float Pitch = 1.f);
+	/** A blow to the player: ducks and muffles the world; a severe one leaves the ears ringing. */
+	void Impact(float Severity);
+	void Landing(ESapienSurface Surface, float SpeedCms, float WaterDepthCm);
+	/** Stops breathing and forgets strides and exertion, so nothing carries across a pause. */
+	void SuspendBody();
 
 	/** How often each cue has played, for the audio audit. */
 	TMap<FName, int32> Played;
@@ -87,6 +94,10 @@ private:
 	float SubmergedFor = 0.f, Stride = 0.f, FallSpeed = 0.f, ScanIn = 0.f, WetAround = 0.f;
 	float ForestAround = 0.f, Exertion = 0.f, LastHealth = -1.f;
 	bool bInWater = false;
+	bool bSaidDeath = false;
+	float Duck = 0.f, Tension = 0.f, BreathIn = 2.f;
+	UPROPERTY() TObjectPtr<UAudioComponent> BreathVoice;
+	void TickBreath(float DeltaTime, const ASapienCharacter& Player);
 
 	USoundWave* Pick(FName Name);
 	USoundAttenuation* Attenuation(float Reach);

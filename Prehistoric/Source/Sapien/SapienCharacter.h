@@ -22,6 +22,9 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 UENUM(BlueprintType)
 enum class EFatigueState : uint8 { Normal, Tired, Exhausted, Collapsed };
 
+/** What is underfoot: decides footsteps, landing sounds and how much of a fall the ground absorbs. */
+enum class ESapienSurface : uint8 { Rock, Dirt, Grass, Leaves, Sand, Snow, Mud, Water };
+
 UCLASS(abstract)
 class ASapienCharacter : public ACharacter
 {
@@ -137,7 +140,42 @@ public:
 	UPROPERTY() TObjectPtr<class UMaterialInstanceDynamic> UnderwaterMID;
 	void TickWater(float DeltaSeconds);
 	void TickBody(float DeltaSeconds);
-	void Die();
+	void Die(const FString& Cause);
+
+	// Damage and permadeath.
+	bool bDead = false;
+	FString DeathCause;
+	float TimeAlive = 0.f;
+	float StaggerLeft = 0.f;
+	float LastHealthSeen = 100.f;
+	/** Turns health lost since last tick (bites, rocks) into trauma, and ends the life at 1 HP or less. */
+	void TickDamage(float DeltaSeconds);
+	/** Camera, audio, stagger and hit-stop for one blow. From is where it came from. */
+	void Hurt(float Lost, const FVector& From);
+	FString DamageSource(FVector& OutFrom) const;
+
+	// Falling.
+	virtual void Landed(const FHitResult& Hit) override;
+	ESapienSurface SurfaceBelow(float* OutWaterDepthCm = nullptr) const;
+	/** Health lost for hitting a surface at SpeedCms downwards. */
+	static float FallDamage(float SpeedCms, ESapienSurface Surface, float WaterDepthCm);
+	void ResolveImpact(float SpeedCms);
+
+	// What the surroundings do to the body, recomputed every tick.
+	void TickEnvironment(float DeltaSeconds);
+	float Wetness = 0.f;
+	/** 0 lowland to 1 the highest summits. */
+	float Altitude = 0.f;
+	float ShiverAmount = 0.f;
+	float HeatAmount = 0.f;
+	float OxygenCap = 100.f;
+	float EnvFoodMult = 1.f, EnvThirstMult = 1.f, EnvStaminaCost = 1.f, EnvStaminaRegen = 1.f, EnvSpeed = 1.f;
+	bool bShaded = false;
+	float ShadeCheckIn = 0.f;
+	/** Stamina spent by attacks: it tires the arm but must not sound like running. */
+	float AttackStaminaDebt = 0.f;
+	/** Drops every held input and looping body sound, for the pause menu. */
+	void SuspendForPause();
 	bool TryEatOrDrink();
 	/** First-person eating and drinking, and the spear jab. */
 	UPROPERTY() TObjectPtr<class USapienConsumeComponent> Consume;

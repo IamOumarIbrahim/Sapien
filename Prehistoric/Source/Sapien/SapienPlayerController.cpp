@@ -30,6 +30,14 @@
 #include "Cinematics/SapienIntroCutscene.h"
 #include "Tutorial/SapienTutorial.h"
 #include "Lab/SapienModelLab.h"
+#include "Engine/Texture2D.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
 
 ASapienPlayerController::ASapienPlayerController()
 {
@@ -43,13 +51,14 @@ void ASapienPlayerController::BeginPlay()
 
 	if (IsLocalPlayerController())
 	{
+		AddBodyOverlay();
 		FSapienDisplaySettings::Get().ApplyAntiAliasing();
 
 		// A clean launch shows the title screen. New Game and Restart reload with ?SapienPlay.
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSkipTitle = GetWorld()->URL.HasOption(TEXT("SapienPlay"))
 			|| FParse::Param(Cmd, TEXT("SapienMapAudit")) || FParse::Param(Cmd, TEXT("SapienBiomeAudit"))
-			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit")) || FParse::Param(Cmd, TEXT("ConsumeTest"))
+			|| FParse::Param(Cmd, TEXT("SapienBenchmark")) || FParse::Param(Cmd, TEXT("SapienAudioAudit")) || FParse::Param(Cmd, TEXT("SapienSurvivalTest")) || FParse::Param(Cmd, TEXT("ConsumeTest"))
 			|| FCString::Stristr(Cmd, TEXT("SapienView="));
 		SapienViewShot::Start(this);
 		const bool bIntro = GetWorld()->URL.HasOption(TEXT("SapienIntro")) || FParse::Param(Cmd, TEXT("SapienIntroShots"));
@@ -192,6 +201,11 @@ void ASapienPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	HideDebugPanel();
 	HideMenu();
+	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport(); Viewport && GetLocalPlayer())
+	{
+		if (BodyOverlay) Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), BodyOverlay.ToSharedRef());
+		if (DeathScreen) Viewport->RemoveViewportWidgetForPlayer(GetLocalPlayer(), DeathScreen.ToSharedRef());
+	}
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -253,8 +267,10 @@ void ASapienPlayerController::CycleRenderDistance()
 
 void ASapienPlayerController::OpenPauseMenu()
 {
-	if (!Menu.IsValid() && !Intro.IsValid())
+	ASapienCharacter* Living = Cast<ASapienCharacter>(GetPawn());
+	if (!Menu.IsValid() && !Intro.IsValid() && !(Living && Living->bDead))
 	{
+		if (Living) Living->SuspendForPause();
 		SetPause(true);
 		ShowMenu(true);
 	}
@@ -266,6 +282,7 @@ void ASapienPlayerController::ResumeGame()
 	SetPause(false);
 	// Keys released while the menu had focus must not stay held.
 	FlushPressedKeys();
+	if (ASapienCharacter* Living = Cast<ASapienCharacter>(GetPawn())) Living->SuspendForPause();
 	SetShowMouseCursor(false);
 	SetInputMode(FInputModeGameOnly());
 }
@@ -285,4 +302,108 @@ void ASapienPlayerController::NewGame()
 void ASapienPlayerController::QuitGame()
 {
 	UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+}
+
+void ASapienPlayerController::AddBodyOverlay()
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (!Viewport || !GetLocalPlayer() || BodyOverlay) return;
+	// White masks, clear in the middle and thickening to the edges; frost gets crystalline noise.
+	auto MakeMask = [this](bool bFrost)
+	{
+		constexpr int32 N = 256;
+		UTexture2D* Texture = UTexture2D::CreateTransient(N, N, PF_B8G8R8A8);
+		FColor* Pixels = static_cast<FColor*>(Texture->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE));
+		for (int32 y = 0; y < N; ++y)
+		{
+			for (int32 x = 0; x < N; ++x)
+			{
+				const FVector2D P(x * 2.f / (N - 1) - 1.f, y * 2.f / (N - 1) - 1.f);
+				float A = FMath::SmoothStep(0.55f, 1.3f, float(P.Size()));
+				if (bFrost)
+				{
+					const float Ice = FMath::Abs(FMath::PerlinNoise2D(P * 9.f)) + 0.6f * FMath::Abs(FMath::PerlinNoise2D(P * 27.f + FVector2D(7.f, 7.f)));
+					A *= FMath::Clamp(0.35f + 1.6f * Ice, 0.f, 1.f);
+				}
+				Pixels[y * N + x] = FColor(255, 255, 255, uint8(255.f * FMath::Clamp(A, 0.f, 1.f)));
+			}
+		}
+		Texture->GetPlatformData()->Mips[0].BulkData.Unlock();
+		Texture->UpdateResource();
+		OverlayTextures.Add(Texture);
+		TSharedPtr<FSlateBrush> Brush = MakeShared<FSlateBrush>();
+		Brush->SetResourceObject(Texture);
+		Brush->ImageSize = FVector2D(N, N);
+		return Brush;
+	};
+	EdgeBrush = MakeMask(false);
+	FrostBrush = MakeMask(true);
+
+	TWeakObjectPtr<ASapienPlayerController> Self = this;
+	auto Tint = [Self](TFunction<FLinearColor(const ASapienCharacter&)> Color)
+	{
+		return TAttribute<FSlateColor>::CreateLambda([Self, Color]()
+		{
+			const ASapienCharacter* C = Self.IsValid() ? Cast<ASapienCharacter>(Self->GetPawn()) : nullptr;
+			return FSlateColor(C ? Color(*C) : FLinearColor::Transparent);
+		});
+	};
+	SAssignNew(BodyOverlay, SOverlay).Visibility(EVisibility::HitTestInvisible)
+		+ SOverlay::Slot()[ SNew(SImage).Image(FrostBrush.Get()).ColorAndOpacity(Tint([](const ASapienCharacter& C)
+			{
+				const float Frost = FMath::Max(C.ShiverAmount, (C.Altitude - 0.6f) * 1.5f);
+				return FLinearColor(0.75f, 0.86f, 1.f, 0.85f * FMath::Clamp(Frost, 0.f, 1.f));
+			})) ]
+		+ SOverlay::Slot()[ SNew(SImage).Image(EdgeBrush.Get()).ColorAndOpacity(Tint([](const ASapienCharacter& C)
+			{
+				const float Critical = FMath::Clamp((0.4f - C.HealthBar / FMath::Max(1.f, C.MaxHealthBar)) / 0.4f, 0.f, 1.f);
+				const float Beat = 0.65f + 0.35f * FMath::Pow(FMath::Abs(FMath::Sin(C.GetWorld()->GetTimeSeconds() * 4.f)), 6.f);
+				const float Fresh = FMath::Clamp(C.StaggerLeft, 0.f, 1.f);
+				return FLinearColor(0.16f, 0.f, 0.f, FMath::Min(1.f, Critical * Beat + 0.8f * Fresh));
+			})) ];
+	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), BodyOverlay.ToSharedRef(), 4);
+}
+
+void ASapienPlayerController::ShowDeathScreen(const FString& Cause, float SecondsAlive)
+{
+	UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+	if (!Viewport || !GetLocalPlayer() || DeathScreen) return;
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+	HideDebugPanel();
+	const float Died = GetWorld()->GetRealTimeSeconds();
+	TWeakObjectPtr<ASapienPlayerController> Self = this;
+	// The screen closes in only after the fall to the ground has been seen.
+	auto Fade = [Self, Died]() { return Self.IsValid() ? FMath::Clamp(float(Self->GetWorld()->GetRealTimeSeconds()) - Died - 1.2f, 0.f, 1.f) : 1.f; };
+	auto Text = [](const FString& S, int32 Size, const FLinearColor& Color)
+	{
+		return SNew(STextBlock).Text(FText::FromString(S)).Font(FCoreStyle::GetDefaultFontStyle("Regular", Size)).ColorAndOpacity(Color);
+	};
+	auto Button = [](const FString& Label, TFunction<void()> Do)
+	{
+		return SNew(SButton).ContentPadding(FMargin(28.f, 10.f)).OnClicked_Lambda([Do]() { Do(); return FReply::Handled(); })
+			[ SNew(STextBlock).Text(FText::FromString(Label)).Font(FCoreStyle::GetDefaultFontStyle("Regular", 16)) ];
+	};
+	SAssignNew(DeathScreen, SBorder)
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor_Lambda([Fade]() { return FSlateColor(FLinearColor(0.01f, 0.f, 0.f, 0.82f * Fade())); })
+		.ColorAndOpacity_Lambda([Fade]() { return FLinearColor(1.f, 1.f, 1.f, Fade()); })
+		.HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Text(TEXT("YOU DIED"), 54, FLinearColor(0.55f, 0.03f, 0.02f)) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 18)[ Text(Cause, 22, FLinearColor(0.9f, 0.86f, 0.78f)) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Text(FString::Printf(TEXT("Survived %d min %02d s. This life is over."),
+				int32(SecondsAlive) / 60, int32(SecondsAlive) % 60), 14, FLinearColor(0.6f, 0.57f, 0.52f)) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 36, 0, 8)
+			[ Button(TEXT("Return to title"), [Self]()
+				{
+					if (Self.IsValid()) UGameplayStatics::OpenLevel(Self.Get(), FName(*UGameplayStatics::GetCurrentLevelName(Self.Get(), true)));
+				}) ]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)[ Button(TEXT("Quit"), [Self]() { if (Self.IsValid()) Self->QuitGame(); }) ]
+		];
+	Viewport->AddViewportWidgetForPlayer(GetLocalPlayer(), DeathScreen.ToSharedRef(), 15);
+	FInputModeUIOnly Mode;
+	SetInputMode(Mode);
+	SetShowMouseCursor(true);
 }

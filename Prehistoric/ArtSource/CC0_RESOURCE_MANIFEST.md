@@ -61,7 +61,22 @@ Comparison sheet: `Prehistoric/ArtSource/BiomeElements/realistic_props_compariso
 
 | Game sound | Freesound ID | Title |
 |---|---|---|
-| bed_forest_day | https://freesound.org/s/860231/ | 260623_055825_Taiwan Chiayi Alishan Ogasawara Lookout - June Early Morning - Forest Birds & Dawn Ambience_台灣嘉義阿里山小笠原觀景台6月_清晨 |
+| bed_forest_day | https://freesound.org/s/474342/ | forest-birds3a.WAV |
+| surv_calm | https://freesound.org/s/336532/ | survival pass source |
+| surv_calm | https://freesound.org/s/683653/ | survival pass source |
+| surv_chatter | https://freesound.org/s/641217/ | survival pass source |
+| surv_chatter | https://freesound.org/s/706219/ | survival pass source |
+| surv_crack | https://freesound.org/s/534023/ | survival pass source |
+| surv_crack | https://freesound.org/s/721072/ | survival pass source |
+| surv_crack | https://freesound.org/s/840628/ | survival pass source |
+| surv_pant | https://freesound.org/s/366077/ | survival pass source |
+| surv_pant | https://freesound.org/s/566400/ | survival pass source |
+| surv_roll | https://freesound.org/s/577315/ | survival pass source |
+| surv_scoop | https://freesound.org/s/454292/ | survival pass source |
+| surv_sip | https://freesound.org/s/406691/ | survival pass source |
+| surv_sip | https://freesound.org/s/627922/ | survival pass source |
+| surv_swallow | https://freesound.org/s/320139/ | survival pass source |
+| surv_swallow | https://freesound.org/s/368711/ | survival pass source |
 | bed_dawn | https://freesound.org/s/611453/ | Dawn chorus.wav |
 | bed_night | https://freesound.org/s/436528/ | Night ambience with crickets |
 | bed_meadow | https://freesound.org/s/810416/ | la vilaine summer meadow pm2 |
