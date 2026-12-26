@@ -1,6 +1,7 @@
 #include "SapienConsumeComponent.h"
 
 #include "SapienCharacter.h"
+#include "SapienFirstPersonRigComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Audio/SapienAudioSubsystem.h"
 #include "Camera/CameraComponent.h"
@@ -173,7 +174,9 @@ void USapienConsumeComponent::Begin(EAction NewAction, UAnimSequence* Clip)
 	}
 	if (!bHaveBase)
 	{
-		CameraBase = Owner->GetFirstPersonCameraComponent()->GetRelativeLocation();
+		// The rig may have the camera lowered for a crouch: start from its resting place.
+		const USapienFirstPersonRigComponent* Rig = Owner->FindComponentByClass<USapienFirstPersonRigComponent>();
+		CameraBase = Rig ? Rig->CameraRest() : Owner->GetFirstPersonCameraComponent()->GetRelativeLocation();
 		bHaveBase = true;
 	}
 	Owner->GetFirstPersonMesh()->SetHiddenInGame(true, false);
@@ -275,27 +278,6 @@ void USapienConsumeComponent::TickDrops(float DeltaTime)
 	}
 }
 
-void USapienConsumeComponent::TickThrust(float DeltaTime)
-{
-	ASapienCharacter* Owner = Character();
-	if (ThrustTime < 0.f || !Owner->HeldMesh)
-	{
-		return;
-	}
-	if (ThrustTime == 0.f)
-	{
-		HeldBase = Owner->HeldMesh->GetRelativeLocation();
-	}
-	ThrustTime += DeltaTime;
-	const float Out = ThrustTime < 0.16f ? MinJerk(ThrustTime / 0.16f) : 1.f - MinJerk((ThrustTime - 0.16f) / 0.42f);
-	Owner->HeldMesh->SetRelativeLocation(HeldBase + FVector(55.f, -8.f, 7.f) * Out);
-	if (ThrustTime >= 0.58f)
-	{
-		Owner->HeldMesh->SetRelativeLocation(HeldBase);
-		ThrustTime = -1.f;
-	}
-}
-
 void USapienConsumeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Function)
 {
 	Super::TickComponent(DeltaTime, TickType, Function);
@@ -304,7 +286,6 @@ void USapienConsumeComponent::TickComponent(float DeltaTime, ELevelTick TickType
 	{
 		TickTest(DeltaTime);
 	}
-	TickThrust(DeltaTime);
 	if (!IsBusy())
 	{
 		TickDrops(DeltaTime);

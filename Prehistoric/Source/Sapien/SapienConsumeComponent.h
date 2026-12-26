@@ -22,9 +22,6 @@ public:
 	/** Returns false if the assets are missing, so the caller can fall back to an instant meal. */
 	bool BeginEat();
 	bool BeginDrink(float WaterSurfaceZ);
-	/** A spear jab: fast out, slower back. */
-	void Thrust() { ThrustTime = 0.f; }
-
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Function) override;
 
 private:
@@ -37,10 +34,9 @@ private:
 	UPROPERTY() TObjectPtr<UAnimSequence> DrinkClip;
 
 	float Time = 0.f, Length = 0.f, WaterZ = 0.f, StartPitch = 0.f, StartHealth = 0.f, DropDebt = 0.f;
-	float ThrustTime = -1.f;
 	int32 NextEvent = 0;
 	bool bWasCrouched = false, bHaveBase = false;
-	FVector CameraBase = FVector::ZeroVector, HeldBase = FVector::ZeroVector;
+	FVector CameraBase = FVector::ZeroVector;
 	TArray<FVector> DropVelocity;
 	float Approach = 0.f;   // cm still to walk to reach the water
 
@@ -50,7 +46,6 @@ private:
 	void Finish();
 	void TickHead();
 	void TickDrops(float DeltaTime);
-	void TickThrust(float DeltaTime);
 
 	// Scripted end-to-end check, run with -ConsumeTest.
 	void TickTest(float DeltaTime);
