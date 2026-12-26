@@ -1,5 +1,6 @@
 #include "World/SapienCamp.h"
 #include "World/SapienBiomeWorld.h"
+#include "World/SapienRest.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -14,7 +15,7 @@ namespace
 	}
 
 	/** Stands a mesh on the lowest ground under its footprint, so a slope buries an edge instead of leaving a gap. */
-	void Put(UWorld& World, const ASapienBiomeWorld& Terrain, UStaticMesh* Mesh, FVector2D At, float Yaw, float Scale = 1.f, float Lift = 0.f)
+	void Put(UWorld& World, const ASapienBiomeWorld& Terrain, UStaticMesh* Mesh, FVector2D At, float Yaw, float Scale = 1.f, float Lift = 0.f, bool bLoose = false)
 	{
 		if (!Mesh)
 		{
@@ -38,6 +39,7 @@ namespace
 		Actor->SetMobility(EComponentMobility::Movable);
 		Actor->GetStaticMeshComponent()->SetStaticMesh(Mesh);
 		Actor->SetActorScale3D(FVector(Scale));
+		if (bLoose) Actor->SetActorTransform(SapienRest::Settle(Mesh, Actor->GetActorTransform()));
 		// The models carry no collision: anything knee high or more gets a box, so nobody walks through it.
 		const bool bSimple = Mesh->GetBodySetup() && Mesh->GetBodySetup()->AggGeom.GetElementCount() > 0;
 		if (!bSimple && Box.GetSize().Z * Scale > 40.f)
@@ -73,7 +75,7 @@ void SapienCamp::Build(UWorld& World, const ASapienBiomeWorld& Terrain, const FV
 	Ring(TEXT("FoodRack"), 540.f, -20.f, 90.f);
 	Ring(TEXT("DryingRack"), 480.f, 320.f, 90.f);
 	Ring(TEXT("HideFrame"), -470.f, 300.f, 90.f);
-	Put(World, Terrain, Prop(TEXT("LampAndOchre")), Fire + FVector2D(120.f, -120.f), 25.f);
+	Put(World, Terrain, Prop(TEXT("LampAndOchre")), Fire + FVector2D(120.f, -120.f), 25.f, 1.f, 0.f, true);
 	// The knife lies on the work bench.
 	Put(World, Terrain, Prop(TEXT("FlintKnife")), Fire + FVector2D(25.f, 220.f), 70.f, 1.f, 79.f);
 
@@ -85,7 +87,7 @@ void SapienCamp::Build(UWorld& World, const ASapienBiomeWorld& Terrain, const FV
 		for (const FVector2D& Seat : { FVector2D(-200.f, -60.f), FVector2D(70.f, -230.f) })
 		{
 			const FVector2D At = Fire + Seat;
-			Put(World, Terrain, Log, At, Facing(At, Size.X > Size.Y ? 90.f : 0.f), Scale);
+			Put(World, Terrain, Log, At, Facing(At, Size.X > Size.Y ? 90.f : 0.f), Scale, 0.f, true);
 		}
 	}
 

@@ -2,7 +2,9 @@
 #include "Entities/SapienEntityActor.h"
 #include "World/SapienBiomeWorld.h"
 #include "World/SapienTerrainGen.h"
-#include "Components/BoxComponent.h"
+#include "ProceduralMeshComponent.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "World/SapienRest.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
@@ -10,7 +12,9 @@
 ASapienPhysicsProp::ASapienPhysicsProp()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	Body = CreateDefaultSubobject<UBoxComponent>(TEXT("Body"));
+	Body = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("Body"));
+	// no drawn sections: the component only carries the convex hull of the visible mesh
+	Body->bUseComplexAsSimpleCollision = false;
 	RootComponent = Body;
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(Body);
@@ -22,7 +26,9 @@ void ASapienPhysicsProp::Init(UStaticMesh* InMesh, const FVector& Scale, float D
 	if (!InMesh) return;
 	const FBox Box = InMesh->GetBoundingBox();
 	const FVector Extent = (Box.GetExtent() * Scale).ComponentMax(FVector(2.f));
-	Body->SetBoxExtent(Extent);
+	TArray<FVector> Hull;
+	for (const FVector& P : SapienRest::Points(InMesh)) Hull.Add((P - Box.GetCenter()) * Scale);
+	Body->AddCollisionConvexMesh(Hull);
 	Mesh->SetStaticMesh(InMesh);
 	Mesh->SetRelativeScale3D(Scale);
 	Mesh->SetRelativeLocation(-Box.GetCenter() * Scale);
@@ -37,7 +43,15 @@ void ASapienPhysicsProp::Init(UStaticMesh* InMesh, const FVector& Scale, float D
 	const float Kg = FMath::Max(0.05f, 8.f * Extent.X * Extent.Y * Extent.Z * 1e-6f * 0.4f * Density);
 	Body->SetMassOverrideInKg(NAME_None, Kg, true);
 	Body->SetAngularDamping(0.4f);
+	// stone and wood on soil grip well and barely bounce
+	UPhysicalMaterial* Grip = NewObject<UPhysicalMaterial>(this);
+	Grip->Friction = 0.8f;
+	Grip->StaticFriction = 0.9f;
+	Grip->Restitution = 0.1f;
+	Body->SetPhysMaterialOverride(Grip);
 }
+
+UPrimitiveComponent* ASapienPhysicsProp::GetBody() const { return Body; }
 
 void ASapienPhysicsProp::Launch(const FVector& Velocity, AActor* Thrower)
 {
@@ -93,7 +107,7 @@ void ASapienPhysicsProp::Tick(float DeltaSeconds)
 	// never fall through the world
 	if (TActorIterator<ASapienBiomeWorld> It{ GetWorld() })
 	{
-		const float Floor = It->GetTerrainHeightAt(At.X, At.Y);
+		const float Floor = SapienRest::GroundZ(At.X, At.Y);
 		if (At.Z < Floor - 100.f)
 		{
 			SetActorLocation(FVector(At.X, At.Y, Floor + Height), false, nullptr, ETeleportType::TeleportPhysics);

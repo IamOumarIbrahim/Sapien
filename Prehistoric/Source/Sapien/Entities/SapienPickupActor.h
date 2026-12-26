@@ -15,6 +15,9 @@ class SAPIEN_API ASapienPickupActor : public AActor
 protected:
 	virtual void BeginPlay() override;
 
+	/** Rests the mesh on the drawn ground, leaning with the slope. */
+	void Settle();
+
 
 public:
 	ASapienPickupActor();

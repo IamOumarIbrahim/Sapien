@@ -10,10 +10,12 @@
 #include "Entities/SapienEntityActor.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "ProceduralMeshComponent.h"
+#include "World/SapienRest.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UnrealClient.h"
 #include "TimerManager.h"
@@ -106,7 +108,14 @@ static void AddTerrainSection(UProceduralMeshComponent* Mesh, const T::Grid& G, 
 			Normals.Add(FVector(-dHx, -dHy, 1.f).GetSafeNormal());
 			Tangents.Add(FProcMeshTangent(FVector(1.f, 0.f, dHx).GetSafeNormal(), false));
 			Colors.Add(FLinearColor(V.Rock, V.Snow, V.Ash, V.Wet));
-			UV0.Add(FVector2D(X, Y) / 8.f);
+			// how hollow the ground is here: snow drifts and rain pools in dips (0.5 flat, 1 dip, 0 ridge)
+			auto Ring = [&](int32 R)
+			{
+				return 0.25f * (G.At(FMath::Max(0, i - R), j).H + G.At(FMath::Min(G.W - 1, i + R), j).H
+					+ G.At(i, FMath::Max(0, j - R)).H + G.At(i, FMath::Min(G.D - 1, j + R)).H) - V.H;
+			};
+			const float Hollow = G.Cell > 10.f ? 0.f : FMath::Clamp(Ring(2) / 0.25f * 0.5f + Ring(6) / 1.0f * 0.5f, -1.f, 1.f);
+			UV0.Add(FVector2D(0.5f + 0.5f * Hollow, 0.f));
 			UV1.Add(FVector2D(V.Sand, V.Forest));
 			UV2.Add(FVector2D(V.Ice, V.Desert));
 		}
@@ -172,7 +181,9 @@ void ASapienBiomeWorld::BuildProceduralTerrainChunks(USceneComponent* Root)
 		}
 		if (TerrainBiomeMaterial)
 		{
-			Chunk->SetMaterial(0, TerrainBiomeMaterial);
+			// one shared instance, so footprints can be painted on every chunk at once
+			if (!TerrainMID) TerrainMID = UMaterialInstanceDynamic::Create(TerrainBiomeMaterial, this);
+			Chunk->SetMaterial(0, TerrainMID);
 		}
 		Chunk->RegisterComponent();
 	}
@@ -677,6 +688,30 @@ void ASapienBiomeWorld::ScatterProps()
 	AddCurated(TEXT("Ribcage_0"), 1650.f, -900.f,  35.f, 1.0f, 14.f);
 	AddCurated(TEXT("Fossil_0"),  1950.f, -350.f,  70.f, 1.15f, 14.5f);
 	AddCurated(TEXT("Nest_0"),    1250.f,-1250.f,  15.f, 1.05f,  9.f);
+
+	// Loose stones and wood lie where gravity leaves them. Outcrops, stumps and roots are part of the land.
+	const double Began = FPlatformTime::Seconds();
+	int32 Rested = 0;
+	for (UInstancedStaticMeshComponent* ISM : All)
+	{
+		const FString Name = ISM->GetName();
+		bool bLoose = false;
+		for (const TCHAR* Prefix : { TEXT("Talus_"), TEXT("Mossy"), TEXT("Pebbles_"), TEXT("Branch"), TEXT("Log_"), TEXT("Driftwood_") })
+		{
+			bLoose |= Name.StartsWith(Prefix);
+		}
+		if (!bLoose || !ISM->GetStaticMesh() || ISM->GetInstanceCount() == 0) continue;
+		TArray<FTransform> Poses;
+		Poses.SetNum(ISM->GetInstanceCount());
+		for (int32 i = 0; i < Poses.Num(); ++i)
+		{
+			ISM->GetInstanceTransform(i, Poses[i], true);
+			Poses[i] = SapienRest::Settle(ISM->GetStaticMesh(), Poses[i]);
+		}
+		ISM->BatchUpdateInstancesTransforms(0, Poses, true, true, true);
+		Rested += Poses.Num();
+	}
+	UE_LOG(LogTemp, Display, TEXT("Rest: settled %d loose stones and logs in %.2f s"), Rested, FPlatformTime::Seconds() - Began);
 }
 
 namespace

@@ -4,7 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "SapienPhysicsProp.generated.h"
 
-class UBoxComponent;
+class UPrimitiveComponent;
+class UProceduralMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -20,10 +21,10 @@ public:
 	void Init(UStaticMesh* InMesh, const FVector& Scale, float Density);
 	void Launch(const FVector& Velocity, AActor* Thrower);
 	virtual void Tick(float DeltaSeconds) override;
-	UBoxComponent* GetBody() const { return Body; }
+	UPrimitiveComponent* GetBody() const;
 
 private:
-	UPROPERTY() TObjectPtr<UBoxComponent> Body;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Body;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
 	TWeakObjectPtr<AActor> Owner_;
 	float Density_ = 700.f, Height = 10.f;
