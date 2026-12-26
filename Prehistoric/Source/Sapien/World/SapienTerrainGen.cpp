@@ -314,7 +314,7 @@ namespace
 				float Cy; Poly(P, N, sx, 0.f, Cy);
 				const float W = (sy > P[N / 2].y) ? Wn : Ws;
 				const float t = Clamp01(1.f - d / W);
-				const float Spur = 0.62f + 0.55f * Ridged(sx * 0.02f, sy * 0.02f, 5, 505);
+				const float Spur = 0.62f + 0.55f * Ridged(sx * 0.02f, sy * 0.02f, 4, 505);
 				return Cr * std::pow(t, 1.55f) * Mix(Spur, 1.0f, 0.25f * t);
 			};
 			const float M = SMax(SMax(Range(South, 7, 108, 80), Range(Glac, 4, 55, 75), 6.f), Range(North, 5, 62, 80), 6.f);
@@ -341,7 +341,7 @@ namespace
 			{
 				float Cr; const float d = Poly(P, N, sx, sy, Cr);
 				const float t = Clamp01(1.f - d / Wd);
-				return Cr * std::pow(t, 1.7f) * Mix(0.5f + 0.75f * Ridged(sx * 0.013f, sy * 0.013f, 5, 1403), 1.0f, 0.3f * t);
+				return Cr * std::pow(t, 1.7f) * Mix(0.5f + 0.75f * Ridged(sx * 0.013f, sy * 0.013f, 4, 1403), 1.0f, 0.3f * t);
 			};
 			h += Cl.Snow * SMax(SMax(Peak(A, 7, 170.f), Peak(B, 6, 140.f), 8.f), Peak(C, 6, 130.f), 8.f);
 		}
@@ -530,7 +530,7 @@ namespace
 			}
 		}
 
-		h += Fbm(x * 0.11f, y * 0.11f, 3, 909) * (0.35f * High + 0.22f * Temp + 0.07f);
+		h += Fbm(x * 0.07f, y * 0.07f, 2, 909) * (0.30f * High + 0.22f * Temp + 0.07f);
 		return h;
 	}
 
@@ -608,13 +608,39 @@ namespace
 				for (int i = 1; i < W - 1; ++i)
 				{
 					const int k = j * W + i;
-					for (int n : { k - 1, k + 1, k - W, k + W })
+					const int Nb[8] = { k - 1, k + 1, k - W, k + W, k - W - 1, k - W + 1, k + W - 1, k + W + 1 };
+					for (int e = 0; e < 8; ++e)
 					{
-						const float df = H[k] - H[n];
-						if (df > Max) { const float mv = (df - Max) * 0.12f; Dl[k] -= mv; Dl[n] += mv; }
+						const float df = H[k] - H[Nb[e]];
+						const float Lim = e < 4 ? Max : Max * 1.41421f;
+						if (df > Lim) { const float mv = (df - Lim) * 0.06f; Dl[k] -= mv; Dl[Nb[e]] += mv; }
 					}
 				}
 			for (size_t k = 0; k < H.size(); ++k) H[k] += Dl[k];
+		}
+	}
+
+	// Removes single-cell spikes and pits on slopes without shrinking ridges (Taubin's two-pass filter).
+	void Fair(int W, int D, float Cell, std::vector<float>& H, int Iters)
+	{
+		std::vector<float> Src(H.size());
+		for (int it = 0; it < Iters * 2; ++it)
+		{
+			const float Gain = (it & 1) ? -0.53f : 0.50f;
+			Src = H;
+			ParallelRows(D - 2, [&](int r)
+			{
+				const int j = r + 1;
+				for (int i = 1; i < W - 1; ++i)
+				{
+					const int k = j * W + i;
+					const float Avg = (2.f * (Src[k - 1] + Src[k + 1] + Src[k - W] + Src[k + W])
+						+ Src[k - W - 1] + Src[k - W + 1] + Src[k + W - 1] + Src[k + W + 1]) / 12.f;
+					const float gx = (Src[k + 1] - Src[k - 1]) / (2.f * Cell), gy = (Src[k + W] - Src[k - W]) / (2.f * Cell);
+					const float Steep = Sm(0.25f, 0.6f, std::hypot(gx, gy) + std::fabs(Avg - Src[k]) / Cell);
+					H[k] = Src[k] + Gain * Steep * (Avg - Src[k]);
+				}
+			});
 		}
 	}
 
@@ -773,6 +799,176 @@ namespace
 		});
 	}
 
+	// ---------------------------------------------------------------- camps and trails
+
+	// Height, slope and surface at the nearest grid point, for choosing camp sites.
+	bool Site(const Grid& G, float x, float y, float Radius, float& Range, float& Mean)
+	{
+		float Lo = 1e9f, Hi = -1e9f, Sum = 0.f; int N = 0;
+		for (float oy = -Radius; oy <= Radius; oy += 2.f)
+			for (float ox = -Radius; ox <= Radius; ox += 2.f)
+			{
+				const int i = int((x + ox - G.MinX) / G.Cell + 0.5f), j = int((y + oy - G.MinY) / G.Cell + 0.5f);
+				if (i < 1 || j < 1 || i >= G.W - 1 || j >= G.D - 1) return false;
+				const Vertex& v = G.At(i, j);
+				if (v.Water > NoWater || v.H < 0.6f) return false;
+				Lo = std::min(Lo, v.H); Hi = std::max(Hi, v.H); Sum += v.H; ++N;
+			}
+		Range = Hi - Lo; Mean = Sum / N;
+		return true;
+	}
+
+	float Height(const Grid& G, float x, float y)
+	{
+		const int i = std::min(std::max(int((x - G.MinX) / G.Cell + 0.5f), 0), G.W - 1);
+		const int j = std::min(std::max(int((y - G.MinY) / G.Cell + 0.5f), 0), G.D - 1);
+		return G.At(i, j).H;
+	}
+
+	// The best site within Reach of (cx, cy). The open side of the camp faces downhill, or the sea.
+	Camp FindCamp(const Grid& G, ECamp Kind, float cx, float cy, float Reach)
+	{
+		Camp Best{ Kind, cx, cy, 0.f };
+		float BestScore = 1e9f;
+		for (float y = cy - Reach; y <= cy + Reach; y += 4.f)
+			for (float x = cx - Reach; x <= cx + Reach; x += 4.f)
+			{
+				float Range, Mean;
+				if (!Site(G, x, y, 8.f, Range, Mean)) continue;
+				float Score = Range + 0.004f * std::hypot(x - cx, y - cy);
+				float Yaw = 0.f;
+				if (Kind == ECamp::Beach)
+				{
+					// on the sand a few metres above the tide line
+					const float d = -Land(x, y);
+					if (d > -14.f || d < -45.f || Mean > 3.5f) continue;
+					Score += 0.02f * std::fabs(d + 24.f);
+				}
+				else
+				{
+					// downhill direction, and for a cave mouth the steepest rise behind
+					float Low = 1e9f, Rise = 0.f;
+					for (int a = 0; a < 16; ++a)
+					{
+						const float t = a * 0.3926991f;
+						const float h = Height(G, x + 18.f * std::cos(t), y + 18.f * std::sin(t));
+						if (h < Low) { Low = h; Yaw = a * 22.5f; }
+						Rise = std::max(Rise, h - Mean);
+					}
+					if (Kind == ECamp::Cave) Score -= 0.35f * std::min(Rise, 14.f);
+				}
+				if (Score < BestScore) { BestScore = Score; Best = { Kind, x, y, Yaw }; }
+			}
+		if (Kind == ECamp::Beach) Best.Yaw = 0.f; // the sea is to the east
+		return Best;
+	}
+
+	void Level(Grid& G, const Camp& C, float Inner, float Outer)
+	{
+		float Range, Mean;
+		if (!Site(G, C.X, C.Y, 5.f, Range, Mean)) return;
+		for (int j = 0; j < G.D; ++j)
+			for (int i = 0; i < G.W; ++i)
+			{
+				const float d = std::hypot(G.MinX + i * G.Cell - C.X, G.MinY + j * G.Cell - C.Y);
+				Vertex& v = G.At(i, j);
+				if (d < Outer && v.Water <= NoWater) v.H = Mix(v.H, Mean, 0.85f * (1.f - Sm(Inner, Outer, d)));
+			}
+	}
+
+	// The first camp goes on the flattest dry ground near the spawn point, so nothing hangs over a bank.
+	Camp HomeCamp(const Grid& G)
+	{
+		float Bx = -3.5f, By = 0.f, Best = 1e9f;
+		for (float cx = -18.f; cx <= 12.f; cx += 1.f)
+			for (float cy = -15.f; cy <= 15.f; cy += 1.f)
+			{
+				if (std::hypot(cx, cy) < 3.5f) continue;
+				float Lo = 1e9f, Hi = -1e9f;
+				for (float ox = -1.5f; ox <= 1.5f; ox += 0.75f)
+					for (float oy = -3.f; oy <= 1.5f; oy += 0.75f)
+					{
+						const float z = Height(G, cx + ox, cy + oy);
+						Lo = std::min(Lo, z); Hi = std::max(Hi, z);
+					}
+				const float Score = (Hi - Lo) + 0.01f * std::hypot(cx, cy);
+				if (Score < Best && G.At(int((cx - G.MinX) / G.Cell + 0.5f), int((cy - G.MinY) / G.Cell + 0.5f)).Water <= NoWater)
+				{
+					Best = Score; Bx = cx; By = cy;
+				}
+			}
+		return { ECamp::Home, Bx, By - 2.2f, 90.f };
+	}
+
+	void PlaceCamps(World& Wd)
+	{
+		Grid& G = Wd.Inner;
+		Wd.Camps = {
+			FindCamp(G, ECamp::Forest,   -40.f,  -120.f,  70.f),
+			FindCamp(G, ECamp::Cave,    -150.f,   -60.f,  80.f),
+			FindCamp(G, ECamp::Beach,    415.f,    60.f, 130.f),
+			FindCamp(G, ECamp::Highland, -900.f,  120.f, 140.f),
+		};
+		for (const Camp& C : Wd.Camps) Level(G, C, 9.f, 18.f);
+		Wd.Camps.insert(Wd.Camps.begin(), HomeCamp(G));
+	}
+
+	// Beaten earth: a trodden floor round each camp and one winding path leading away from it.
+	void Trails(World& Wd)
+	{
+		Grid& G = Wd.Inner;
+		auto Stamp = [&](float x, float y, float Radius, float Strength)
+		{
+			const int ci = int((x - G.MinX) / G.Cell), cj = int((y - G.MinY) / G.Cell), R = int(Radius / G.Cell) + 2;
+			for (int j = std::max(0, cj - R); j <= std::min(G.D - 1, cj + R); ++j)
+				for (int i = std::max(0, ci - R); i <= std::min(G.W - 1, ci + R); ++i)
+				{
+					Vertex& v = G.At(i, j);
+					const float px = G.MinX + i * G.Cell, py = G.MinY + j * G.Cell;
+					const float d = std::hypot(px - x, py - y) + 1.2f * Fbm(px * .25f, py * .25f, 2, 1801);
+					if (v.Water <= NoWater) v.Trail = std::max(v.Trail, Strength * (1.f - Sm(Radius * 0.55f, Radius, d)));
+				}
+		};
+		for (size_t c = 0; c < Wd.Camps.size(); ++c)
+		{
+			const Camp& C = Wd.Camps[c];
+			Stamp(C.X, C.Y, 8.f, 1.f);
+			const float a = C.Yaw * 0.0174533f, dx = std::cos(a), dy = std::sin(a);
+			const float Length = C.Kind == ECamp::Beach ? 40.f : 70.f;
+			for (float t = 6.f; t < Length; t += 1.f)
+			{
+				const float Bend = 9.f * Fbm(t * 0.035f, float(c) * 3.7f, 2, 1802);
+				Stamp(C.X + dx * t - dy * Bend, C.Y + dy * t + dx * Bend, 1.9f, 0.9f * (1.f - Sm(Length * 0.6f, Length, t)));
+			}
+		}
+		// the shore path: a leading line from the beach camp along the sand, both ways
+		for (const Camp& C : Wd.Camps)
+		{
+			if (C.Kind != ECamp::Beach) continue;
+			const float Off = C.X - ShoreX(C.Y);
+			for (float t = -110.f; t <= 110.f; t += 1.f)
+				Stamp(ShoreX(C.Y + t) + Off - 2.f, C.Y + t, 1.7f, 0.75f * (1.f - Sm(70.f, 110.f, std::fabs(t))));
+		}
+	}
+
+	// The water surface spread a few cells past the shore, so the material knows the depth everywhere under water.
+	void Levels(Grid& G)
+	{
+		for (Vertex& v : G.V) v.Level = v.Water;
+		for (int Pass = 0; Pass < 3; ++Pass)
+		{
+			std::vector<float> Src(G.V.size());
+			for (size_t k = 0; k < Src.size(); ++k) Src[k] = G.V[k].Level;
+			for (int j = 1; j < G.D - 1; ++j)
+				for (int i = 1; i < G.W - 1; ++i)
+				{
+					const size_t k = size_t(j) * G.W + i;
+					if (Src[k] > NoWater) continue;
+					G.V[k].Level = std::max({ Src[k - 1], Src[k + 1], Src[k - G.W], Src[k + G.W] });
+				}
+		}
+	}
+
 	void Fill(Grid& G, int W, int D, float MinX, float MinY, float Cell)
 	{
 		G.W = W; G.D = D; G.MinX = MinX; G.MinY = MinY; G.Cell = Cell;
@@ -811,6 +1007,7 @@ namespace
 			H[k] = Mix(H[k], Before[k], Keep);
 		}
 		Thermal(NX, NY, Step, H, 43.f, 14);
+		Fair(NX, NY, Step, H, 4);
 
 		ParallelRows(NY, [&](int j)
 		{
@@ -860,8 +1057,12 @@ namespace
 			}
 		}
 
+		PlaceCamps(Wd);
 		Weights(G);
 		Weights(O);
+		Trails(Wd);
+		Levels(G);
+		Levels(O);
 		return Wd;
 	}
 }

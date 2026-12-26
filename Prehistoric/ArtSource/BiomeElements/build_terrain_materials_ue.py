@@ -1,7 +1,8 @@
 """Builds M_Terrain_BiomeBlend and M_Terrain_Water, and fixes prop materials for instancing.
 
 Surface weights come from SapienTerrainGen (C++):
-  VertexColor R=rock G=snow B=ash A=wet, UV1 = (sand, forest floor), UV2.x = glacier ice, UV2.y = red desert.
+  VertexColor R=rock G=snow B=ash A=wet, UV1 = (sand, forest floor), UV2.x = glacier ice, UV2.y = red desert,
+  UV3.x = beaten earth (camps and trails), UV3.y = nearby water level in metres (caustics).
 Weather comes from MPC_Weather (ArtSource/WorldFX).
 Run: ArtSource/BiomeElements/rebuild_terrain_materials.sh
 """
@@ -185,6 +186,7 @@ def import_bank_textures():
 def build_terrain():
     mat = open_material("M_Terrain_BiomeBlend")
     mat.set_editor_property("tangent_space_normal", False)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
     g = Graph(mat)
 
     wpos = g.node(unreal.MaterialExpressionWorldPosition)
@@ -193,9 +195,11 @@ def build_terrain():
     uv0 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0)
     uv1 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
     uv2 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=2)
+    uv3 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=3)
+    cam = g.node(unreal.MaterialExpressionCameraPositionWS)
     noise = g.texobj("T_Highland_Rock_Rough", linear=True)
     common = [("UV0", uv0, ""), ("P", wpos, ""), ("N", vnorm, ""), ("VC", vc, ""), ("VA", vc, "A"),
-              ("UV1", uv1, ""), ("UV2", uv2, ""), ("NoiseTex", noise, "")]
+              ("UV1", uv1, ""), ("UV2", uv2, ""), ("UV3", uv3, ""), ("NoiseTex", noise, "")]
 
     mpc = eal.load_asset("/Game/Environment/Weather/MPC_Weather")
     for pin, pname in (("Cover", "SnowCover"), ("Wetness", "Wetness"), ("Drought", "Drought"), ("Puddle", "Puddle"), ("Rain", "Rain")):
@@ -282,6 +286,26 @@ c *= lerp(1.0, 0.45, wet * (1.0 - max(wSnow, cover)));
 // muddy standing water, and compacted shaded snow or churned earth inside a print
 c = lerp(c, c*0.35 + float3(0.018, 0.013, 0.008), puddle);
 c *= lerp(float3(1.0,1.0,1.0), lerp(float3(0.55,0.50,0.45), float3(0.62,0.69,0.80), cover), print);
+// beaten earth: packed brown soil with trampled litter, paler in the middle of the path
+float trail = saturate(UV3.x + brk*0.5*UV3.x*(1.0 - UV3.x)) * (1.0 - wSnow*0.6);
+if (trail > 0.01) {
+  float3 earth = lerp(ALB(MudDiff) * float3(1.25, 1.08, 0.88), float3(0.20, 0.14, 0.085), 0.35) * lerp(0.82, 1.18, nB);
+  earth = lerp(earth, c*0.75 + float3(0.10, 0.08, 0.055)*wSand, wSand);
+  c = lerp(c, earth * lerp(1.0, 0.55, wet), trail*0.92);
+}
+// caustics: sunlight focused by the ripples on the bed of shallow water. They brighten the albedo,
+// so they appear only where the sun really arrives and follow its strength and colour.
+float deep = UV3.y*100.0 - P.z;
+if (deep > 1.0 && deep < 320.0 && px < 12.0) {
+  float2 q = P.xy/48.0;
+  float2 q1 = q + 0.45*float2(sin(q.y*1.7 + Time*1.1), cos(q.x*1.3 + Time*0.9));
+  float2 q2 = q*1.37 + 7.3 + 0.4*float2(cos(q.y*1.1 - Time*0.8), sin(q.x*1.9 - Time*1.2));
+  float l1 = 1.0 - smoothstep(0.0, 0.28, FD::Crack(q1 + Time*0.07));
+  float l2 = 1.0 - smoothstep(0.0, 0.28, FD::Crack(q2 - Time*0.06));
+  float ca = l1*l1 + l2*l2 + 2.5*l1*l2;
+  float fade = smoothstep(1.0, 10.0, deep) * exp(-deep/130.0) * saturate((12.0 - px)/8.0) * smoothstep(0.6, 0.85, N.z);
+  c *= 1.0 + (ca*1.15 - 0.22) * fade;
+}
 return c;
 """
     normal = WEIGHTS + helpers + DETAIL + """
@@ -327,6 +351,12 @@ if (inWin > 0.5 && soft > 0.01) {
   float hy = Texture2DSampleLevel(Tracks, TracksSampler, tuv + float2(0,e), 0).r - Texture2DSampleLevel(Tracks, TracksSampler, tuv - float2(0,e), 0).r;
   wn = normalize(wn + float3(hx, hy, 0) * 1.6 * soft);
 }
+// micro-crystals: a few centimetre-sized facets of snow and ice tilt their own way and flash in the sun
+float snowy = saturate(max(max(wSnow, cover), wIce));
+float2 gc = floor(P.xy/1.6);
+float4 gh = FD::H(gc);
+float glint = step(0.965, gh.x) * snowy * saturate((3.5 - px)/2.0);
+wn = normalize(wn + float3(gh.yz - 0.5, 0) * 0.9 * glint);
 if (puddle > 0.001) {
   // still water lies flat; raindrops ring it
   float2 rip = 0;
@@ -359,16 +389,42 @@ r = lerp(r, 0.95, crack);
 r = lerp(r, 0.55, cover);
 r = lerp(r, 0.28, wet * (1.0 - max(wSnow, cover)));
 r = lerp(r, 0.75, print);
+// old snow is glazed, wet sand near the water line holds a film
+r = lerp(r, 0.42, saturate(max(wSnow, cover)) * (1.0 - print));
+float shore = wSand * saturate(1.0 - (P.z - max(UV3.y*100.0, -500.0))/70.0) * step(-500.0, UV3.y);
+r = lerp(r, 0.16, max(shore, wSand*wet*0.8));
+r = lerp(r, 0.25, saturate(1.0 - (P.z - UV3.y*100.0)/35.0) * step(-500.0, UV3.y) * (1.0 - wSand) * (1.0 - wSnow));
+// micro-crystals: a few centimetre-sized facets of snow and ice tilt their own way and flash in the sun
+float snowy = saturate(max(max(wSnow, cover), wIce));
+float2 gc = floor(P.xy/1.6);
+float4 gh = FD::H(gc);
+float glint = step(0.965, gh.x) * snowy * saturate((3.5 - px)/2.0);
+r = lerp(r, 0.09, glint);
+// grazing sheen: smooth-ish films look smoother the flatter the view
+float graze = pow(1.0 - saturate(dot(N, normalize(Cam - P))), 4.0);
+r *= 1.0 - 0.45*graze*saturate(max(max(snowy, wet), shore));
 return lerp(r, 0.03, puddle);
 """
-    nc = g.custom(color, common + textures("Diff"), 3)
     time = g.node(unreal.MaterialExpressionTime)
+    nc = g.custom(color, common + [("Time", time, "")] + textures("Diff"), 3)
     nn = g.custom(normal, common + [("Time", time, "")] + textures("Norm", normal=True), 3)
-    nr = g.custom(rough, common + textures("Rough", linear=True), 1)
+    nr = g.custom(rough, common + [("Cam", cam, "")] + textures("Rough", linear=True), 1)
     mel.connect_material_property(nc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    spec = g.custom("""
+float wet = saturate(max(VA, Wetness*0.8));
+float snow = saturate(max(VC.g, Cover));
+float shore = saturate(UV1.x) * saturate(1.0 - (P.z - UV3.y*100.0)/70.0) * step(-500.0, UV3.y);
+return lerp(lerp(0.25, 0.45, snow), 0.55, max(wet, max(shore, saturate(UV2.x))));""",
+        [(n_, s_, o_) for n_, s_, o_ in common if n_ in ("P", "VC", "VA", "UV1", "UV2", "UV3", "Wetness", "Cover")], 1)
+    # light carried through snow: backlit drifts and ridges glow warm
+    sss = g.custom("""
+float s = saturate(max(VC.g, Cover*smoothstep(0.55, 0.88, N.z)));
+return float3(0.80, 0.66, 0.52) * s;""", [(n_, s_, o_) for n_, s_, o_ in common if n_ in ("N", "VC", "Cover")], 3)
+    opacity = g.node(unreal.MaterialExpressionConstant, r=0.35)
+    mel.connect_material_property(sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
     mel.connect_material_property(nn, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(nr, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    spec = g.node(unreal.MaterialExpressionConstant, r=0.25)
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)
@@ -427,9 +483,35 @@ return lerp(float3(0.004, 0.006, 0.006), float3(0.75, 0.80, 0.82), foam);
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     # Light absorbed and scattered per cm of water: clear shallows, green-brown depth.
     slw = g.node(unreal.MaterialExpressionSingleLayerWaterMaterialOutput)
-    g.link(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0006, 0.0010, 0.0009, 0)), slw, "ScatteringCoefficients")
-    g.link(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0062, 0.0026, 0.0027, 0)), slw, "AbsorptionCoefficients")
+    g.link(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.00012, 0.00022, 0.00020, 0)), slw, "ScatteringCoefficients")
+    g.link(g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.0036, 0.0013, 0.0014, 0)), slw, "AbsorptionCoefficients")
     g.link(g.node(unreal.MaterialExpressionConstant, r=0.2), slw, "PhaseG")
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+
+
+def build_foliage():
+    """M_Foliage_SSS: the game gives it each scanned plant's own colour texture at run time."""
+    path = f"{MAT_DIR}/M_Foliage_SSS"
+    if eal.does_asset_exist(path):
+        eal.delete_asset(path)
+    mat = at.create_asset("M_Foliage_SSS", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    mat.set_editor_property("used_with_nanite", True)
+    g = Graph(mat)
+    tex = g.node(unreal.MaterialExpressionTextureSampleParameter2D, parameter_name="Diff",
+                 texture=unreal.load_asset("/Game/Environment/PropsRealistic/grass_medium_01/grass_medium_01_1k/Textures/grass_medium_01_diff-grass_medium_01_alpha"))
+    rnd = g.node(unreal.MaterialExpressionPerInstanceRandom)
+    col = g.custom("return T * lerp(float3(0.78, 0.92, 0.66), float3(1.08, 1.04, 0.86), R);", [("T", tex, "RGB"), ("R", rnd, "")], 3)
+    trans = g.custom("return C * float3(1.25, 1.1, 0.45);", [("C", col, "")], 3)
+    mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(trans, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    mel.connect_material_property(tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mel.connect_material_property(g.node(unreal.MaterialExpressionConstant, r=0.62), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(g.node(unreal.MaterialExpressionConstant, r=0.3), "", unreal.MaterialProperty.MP_SPECULAR)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)
 
@@ -447,5 +529,6 @@ def enable_instancing_on_props():
 import_bank_textures()
 build_terrain()
 build_water()
+build_foliage()
 enable_instancing_on_props()
 print("TERRAIN_MATERIALS_OK")

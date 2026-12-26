@@ -118,6 +118,7 @@ static void AddTerrainSection(UProceduralMeshComponent* Mesh, const T::Grid& G, 
 			UV0.Add(FVector2D(0.5f + 0.5f * Hollow, 0.f));
 			UV1.Add(FVector2D(V.Sand, V.Forest));
 			UV2.Add(FVector2D(V.Ice, V.Desert));
+			UV3.Add(FVector2D(V.Trail, V.Level));
 		}
 	}
 
@@ -356,7 +357,7 @@ namespace
 			{ TEXT("FirB"),     Grown(TEXT("DouglasFirB")), H::Forest, R::Woods,    4200, 0.65f, 1.20f, 0.012f, false, true, true },
 			{ TEXT("Cedar"),    Grown(TEXT("RedCedar")),    H::Forest, R::Woods,    3600, 0.55f, 1.20f, 0.015f, false, true, true },
 			{ TEXT("SpruceW"),  Grown(TEXT("Spruce")),      H::Forest, R::Woods,    2600, 0.60f, 1.30f, 0.022f, false, true, true },
-			{ TEXT("YoungW"),   Grown(TEXT("YoungFir")),    H::Forest, R::Woods,    6000, 0.30f, 1.40f, 0.040f, false, false, true },
+			{ TEXT("YoungW"),   Grown(TEXT("YoungFir")),    H::Forest, R::Woods,    6000, 0.30f, 1.40f, 0.040f, false, true, true },
 			{ TEXT("SnagW"),    Grown(TEXT("Snag")),        H::Forest, R::Woods,     450, 0.6f, 1.4f, 0.020f, false, true, true },
 			// temperate woods (the first quarter)
 			{ TEXT("FirT"),     Grown(TEXT("DouglasFirB")), H::Forest, R::Temperate,  1700, 0.55f, 0.95f, 0.012f, false, true, true },
@@ -364,14 +365,14 @@ namespace
 			{ TEXT("SpruceT"),  Grown(TEXT("Spruce")),      H::Forest, R::Temperate, 2500, 0.45f, 1.05f, 0.022f, false, true, true },
 			{ TEXT("Alder"),    Grown(TEXT("Alder")),       H::Forest, R::Temperate, 3000, 0.55f, 1.15f, 0.025f, false, true, true },
 			{ TEXT("Maple"),    Grown(TEXT("Maple")),       H::Forest, R::Temperate,  1500, 0.60f, 1.15f, 0.030f, false, true, true },
-			{ TEXT("YoungT"),   Grown(TEXT("YoungFir")),    H::Forest, R::Temperate, 4500, 0.30f, 1.00f, 0.040f, false, false, true },
+			{ TEXT("YoungT"),   Grown(TEXT("YoungFir")),    H::Forest, R::Temperate, 4500, 0.30f, 1.00f, 0.040f, false, true, true },
 			{ TEXT("LoneAlder"),Grown(TEXT("Alder")),       H::Meadow, R::Temperate,  600, 0.50f, 1.05f, 0.025f, false, true, true },
 			{ TEXT("LonePine"), Grown(TEXT("Pine")),        H::Meadow, R::Temperate,  550, 0.60f, 1.15f, 0.020f, false, true, true },
 			{ TEXT("Coastal"),  Tree,                       H::Meadow, R::Temperate,  260, 4.0f, 9.0f, 0.04f, false, true },
 			// snow country (south-west)
 			{ TEXT("SpruceS"),  Grown(TEXT("Spruce")),      H::Forest, R::Snow,      5200, 0.45f, 1.15f, 0.025f, false, true, true },
 			{ TEXT("PineS"),    Grown(TEXT("Pine")),        H::Forest, R::Snow,      1400, 0.55f, 1.05f, 0.022f, false, true, true },
-			{ TEXT("YoungS"),   Grown(TEXT("YoungFir")),    H::Forest, R::Snow,      2200, 0.35f, 1.10f, 0.045f, false, false, true },
+			{ TEXT("YoungS"),   Grown(TEXT("YoungFir")),    H::Forest, R::Snow,      2200, 0.35f, 1.10f, 0.045f, false, true, true },
 			{ TEXT("SnagS"),    Grown(TEXT("Snag")),        H::Meadow, R::Snow,       180, 0.4f, 0.9f, 0.022f, false, true, true },
 			// desert (north-west)
 			{ TEXT("SnagD"),    Grown(TEXT("Snag")),        H::Desert, R::Desert,      90, 0.25f, 0.55f, 0.025f, false, true, true },
@@ -607,6 +608,11 @@ void ASapienBiomeWorld::ScatterProps()
 			ISM->AddInstances(Placed, false, true);
 		}
 	}
+	for (const TPair<FString, UInstancedStaticMeshComponent*>& Pair : ByName)
+	{
+		if (Pair.Key.StartsWith(TEXT("Fern"))) SapienFoliage(*Pair.Value);
+	}
+
 	// Settle the trees into the forest floor: roots, mossy stones, rotting wood and ferns gather at their feet.
 	{
 		struct FFoot { const TCHAR* Name; float Chance, MinCm, MaxCm, Near, Far, Sink; };
@@ -868,32 +874,8 @@ void ASapienBiomeWorld::BeginPlay()
 	SpawnOnTerrain(ASapienPickupActor::StaticClass(), 150.f, 0.f, 0.f);
 	SpawnOnTerrain(ASapienPickupActor::StaticClass(), 150.f, 80.f, 0.f);
 	SpawnOnTerrain(ASapienPickupActor::StaticClass(), 150.f, -80.f, 0.f);
-	// The camp goes on the flattest dry ground near the spawn, so nothing hangs over a bank.
-	FVector2D Camp(-350.f, 0.f);
-	float Best = MAX_flt;
-	for (float Cx = -1800.f; Cx <= 1200.f; Cx += 100.f)
-	{
-		for (float Cy = -1500.f; Cy <= 1500.f; Cy += 100.f)
-		{
-			if (FVector2D(Cx, Cy).Size() < 350.f) continue;
-			float Lo = MAX_flt, Hi = -MAX_flt;
-			for (float Ox = -150.f; Ox <= 150.f; Ox += 75.f)
-			{
-				for (float Oy = -300.f; Oy <= 150.f; Oy += 75.f)
-				{
-					const float Z = GetTerrainHeightAt(Cx + Ox, Cy + Oy);
-					Lo = FMath::Min(Lo, Z);
-					Hi = FMath::Max(Hi, Z);
-				}
-			}
-			const float Score = (Hi - Lo) + 0.01f * FVector2D(Cx, Cy).Size();
-			if (Score < Best && SampleAt(Cx, Cy).Water <= T::NoWater)
-			{
-				Best = Score;
-				Camp = FVector2D(Cx, Cy);
-			}
-		}
-	}
+	const T::Camp& Home = T::Get().Camps.front();
+	const FVector2D Camp(Home.X * 100.f, Home.Y * 100.f + 220.f);
 	SpawnOnTerrain(ASapienCraftingTableActor::StaticClass(), Camp.X, Camp.Y, 0.f);
 	SpawnOnTerrain(ASapienCampfireActor::StaticClass(), Camp.X, Camp.Y - 220.f, 0.f);
 
@@ -907,10 +889,13 @@ void ASapienBiomeWorld::BeginPlay()
 		if (!Inside.IsEmpty()) ISM->RemoveInstances(Inside);
 	}
 	SapienCamp::Build(*GetWorld(), *this, CampFire);
+	TArray<FVector> Bare;
+	SapienCamp::Populate(*GetWorld(), *this, Bare);
 	UE_LOG(LogTemp, Display, TEXT("Camp: fire at %s"), *CampFire.ToString());
 
 	ASapienGroundCover* Cover = GetWorld()->SpawnActor<ASapienGroundCover>();
 	Cover->Clearings = { FVector(Camp.X, Camp.Y, 130.f), FVector(CampFire.X, CampFire.Y, 650.f) };
+	Cover->Clearings.Append(Bare);
 	TInlineComponentArray<UInstancedStaticMeshComponent*> Scatter(this);
 	for (UInstancedStaticMeshComponent* ISM : Scatter)
 	{

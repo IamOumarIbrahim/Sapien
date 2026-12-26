@@ -18,6 +18,8 @@ namespace SapienTerrain
 		float H = 0.f;
 		float Water = NoWater; // water surface height, NoWater if dry
 		float Rock = 0.f, Snow = 0.f, Ash = 0.f, Wet = 0.f, Sand = 0.f, Forest = 0.f, Ice = 0.f, Desert = 0.f;
+		float Trail = 0.f;       // beaten earth of camps and paths
+		float Level = NoWater;   // nearby water surface, also just past the wet area (for caustics)
 	};
 
 	struct Grid
@@ -29,7 +31,11 @@ namespace SapienTerrain
 		Vertex& At(int i, int j) { return V[j * W + i]; }
 	};
 
-	struct World { Grid Inner, Outer; };
+	enum class ECamp { Home, Forest, Cave, Beach, Highland };
+	/** An inhabited place: centre in metres, and the yaw in degrees its open side faces. */
+	struct Camp { ECamp Kind; float X = 0.f, Y = 0.f, Yaw = 0.f; };
+
+	struct World { Grid Inner, Outer; std::vector<Camp> Camps; };
 
 	/** Regional climate weights in [0, 1] at a point in metres. */
 	struct Climate { float Snow = 0.f, Desert = 0.f, Rainforest = 0.f; };

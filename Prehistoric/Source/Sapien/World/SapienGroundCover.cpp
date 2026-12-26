@@ -12,7 +12,7 @@ namespace
 	namespace T = SapienTerrain;
 	constexpr float CellCm = 1200.f;
 
-	enum class EGround : uint8 { Meadow, Flowers, Forest, Dry, Stones };
+	enum class EGround : uint8 { Meadow, Flowers, Forest, Dry, Stones, Turf, Ferns, Moss, Reeds, Coast };
 
 	struct FCover { const TCHAR* Asset; const TCHAR* Mesh; EGround Ground; float Weight, ScaleMin, ScaleMax; };
 
@@ -36,6 +36,19 @@ namespace
 		{ TEXT("namaqualand_stones_01"), TEXT("namaqualand_stones_01_b"), EGround::Stones, 1.f, 0.8f, 2.2f },
 		{ TEXT("stone_01"),        TEXT("stone_01_1k"),                  EGround::Stones, 1.f, 0.7f, 1.8f },
 		{ TEXT("rock_09"),         TEXT("rock_09_1k"),                   EGround::Stones, 1.f, 0.7f, 2.0f },
+		// low turf that closes the soil between the clumps
+		{ TEXT("grass_bermuda_01"), TEXT("grass_bermuda_01_medium_a"), EGround::Turf, 2.f, 1.4f, 2.4f },
+		{ TEXT("grass_bermuda_01"), TEXT("grass_bermuda_01_medium_d"), EGround::Turf, 2.f, 1.4f, 2.4f },
+		{ TEXT("grass_bermuda_01"), TEXT("grass_bermuda_01_small_b"),  EGround::Turf, 1.f, 1.6f, 2.6f },
+		{ TEXT("grass_medium_01"),  TEXT("grass_medium_01_small_a_LOD0"), EGround::Turf, 2.f, 1.3f, 2.4f },
+		{ TEXT("fern_02"),          TEXT("fern_02_b"),                 EGround::Ferns, 1.f, 0.45f, 1.1f },
+		{ TEXT("fern_02"),          TEXT("fern_02_d"),                 EGround::Ferns, 1.f, 0.45f, 1.1f },
+		{ TEXT("rock_moss_set_01"), TEXT("rock_moss_set_01_rock02"),   EGround::Moss, 1.f, 0.5f, 1.3f },
+		{ TEXT("rock_moss_set_01"), TEXT("rock_moss_set_01_rock05"),   EGround::Moss, 1.f, 0.5f, 1.3f },
+		// tall sedge at the water, wiry grass on the sand
+		{ TEXT("grass_medium_01"),  TEXT("grass_medium_01_tall_c_LOD0"), EGround::Reeds, 1.f, 2.4f, 4.0f },
+		{ TEXT("grass_medium_02"),  TEXT("grass_medium_02_c"),         EGround::Coast, 1.f, 1.6f, 3.0f },
+		{ TEXT("grass_medium_02"),  TEXT("grass_medium_02_e"),         EGround::Coast, 1.f, 1.6f, 3.0f },
 	};
 	constexpr int32 NumCover = UE_ARRAY_COUNT(Cover);
 }
@@ -54,6 +67,7 @@ ASapienGroundCover::ASapienGroundCover()
 		ISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		ISM->SetWorldPositionOffsetDisableDistance(3000);
 		ISM->SetCastShadow(false); // thousands of tiny casters would dominate the shadow cost
+		if (Cover[k].Ground != EGround::Stones && Cover[k].Ground != EGround::Moss) SapienFoliage(*ISM);
 		CoverLayers.Add(ISM);
 	}
 }
@@ -94,7 +108,7 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 			const float fx = u - I, fy = v - J;
 			const float H00 = G.At(I, J).H, H10 = G.At(I + 1, J).H, H01 = G.At(I, J + 1).H, H11 = G.At(I + 1, J + 1).H;
 			const T::Vertex& S = G.At(fx < 0.5f ? I : I + 1, fy < 0.5f ? J : J + 1);
-			if (S.Water > T::NoWater || S.Ice > 0.2f || S.Snow > 0.8f) continue;
+			if (S.Water > T::NoWater || S.Ice > 0.2f || S.Snow > 0.8f || Roll < S.Trail * 1.3f - 0.1f) continue;
 			if (Clearings.ContainsByPredicate([X, Y](const FVector& C) { return FMath::Square(X - C.X) + FMath::Square(Y - C.Y) < FMath::Square(C.Z); })) continue;
 			const float Slope = FMath::Max(FMath::Abs(H10 - H00), FMath::Abs(H01 - H00)) / T::Step;
 			if (Slope > 0.85f) continue;
@@ -106,8 +120,15 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 			EGround Ground;
 			if (S.Snow > 0.35f) { if (Roll > 0.05f) continue; Ground = EGround::Dry; } // dry tufts poke through the snow
 			else if (S.Rock > 0.45f || S.Ash > 0.4f || Slope > 0.6f) { if (Roll > 0.25f) continue; Ground = EGround::Stones; }
-			else if (S.Sand > 0.5f) { if (Roll > 0.16f + 0.2f * Patch) continue; Ground = Kind < 0.45f ? EGround::Stones : EGround::Dry; }
-			else if (S.Forest > 0.5f) { if (Roll > 0.6f + 0.3f * Patch) continue; Ground = Kind < 0.45f ? EGround::Forest : (Kind < 0.95f ? EGround::Meadow : EGround::Stones); }
+			else if (S.Sand > 0.5f)
+			{
+				// wiry coastal grass gathers on the upper beach, in tussock fields
+				const bool bTussock = S.H > 1.3f && Flower > 0.05f;
+				if (Roll > (bTussock ? 0.55f : 0.14f + 0.2f * Patch)) continue;
+				Ground = bTussock && Kind < 0.85f ? EGround::Coast : (Kind < 0.6f ? EGround::Stones : EGround::Dry);
+			}
+			else if (S.Wet > 0.3f && Patch > -0.05f) { if (Roll > 0.7f) continue; Ground = Kind < 0.75f ? EGround::Reeds : EGround::Meadow; }
+			else if (S.Forest > 0.5f) { if (Roll > 0.6f + 0.3f * Patch) continue; Ground = Kind < 0.3f ? EGround::Forest : Kind < 0.55f ? EGround::Ferns : Kind < 0.9f ? EGround::Meadow : EGround::Moss; }
 			else
 			{
 				if (Roll > 0.9f + 0.45f * Patch) continue;
@@ -138,6 +159,18 @@ ASapienGroundCover::FCell ASapienGroundCover::BuildCell(const FIntPoint& Id) con
 			const UStaticMesh* Mesh = CoverLayers[k]->GetStaticMesh();
 			const FVector Off = Mesh ? Mesh->GetBoundingBox().GetCenter() * FVector(1.f, 1.f, 0.f) : FVector::ZeroVector;
 			Cell.PerMesh[k].Add(FTransform(Turn, FVector(X, Y, Hcm - 2.0f) - Turn.RotateVector(Off * ClumpScale), ClumpScale));
+
+			// an under-storey of low turf beside most meadow and forest clumps, thick in some patches and absent in others
+			if ((Ground == EGround::Meadow || Ground == EGround::Forest || Ground == EGround::Ferns) && Kind * 7.f - FMath::FloorToFloat(Kind * 7.f) < 0.55f + Patch)
+			{
+				const int32 t = Pick(EGround::Turf);
+				const float Low = FMath::Lerp(Cover[t].ScaleMin, Cover[t].ScaleMax, Size);
+				const float Tx = X + 0.45f * Spacing, Ty = Y - 0.35f * Spacing;
+				const UStaticMesh* TurfMesh = CoverLayers[t]->GetStaticMesh();
+				const FVector TurfOff = TurfMesh ? TurfMesh->GetBoundingBox().GetCenter() * FVector(1.f, 1.f, 0.f) : FVector::ZeroVector;
+				const float Tz = Hcm + ((H10 - H00) * 0.45f - (H01 - H00) * 0.35f) * Spacing / T::Step;
+				Cell.PerMesh[t].Add(FTransform(Turn, FVector(Tx, Ty, Tz - 3.f) - Turn.RotateVector(TurfOff * Low), FVector(Low)));
+			}
 		}
 	}
 	return Cell;
@@ -176,7 +209,9 @@ void ASapienGroundCover::Tick(float DeltaSeconds)
 		TArray<FTransform> All;
 		for (const TPair<FIntPoint, FCell>& Pair : Cells) All.Append(Pair.Value.PerMesh[k]);
 		CoverLayers[k]->ClearInstances();
-		CoverLayers[k]->SetCullDistances(FMath::RoundToInt(Radius * 0.65f), FMath::RoundToInt(Radius));
+		// the low layer is only worth drawing close by
+		const float End = Cover[k].Ground == EGround::Turf || Cover[k].Ground == EGround::Moss ? Radius * 0.55f : Radius;
+		CoverLayers[k]->SetCullDistances(FMath::RoundToInt(End * 0.65f), FMath::RoundToInt(End));
 		CoverLayers[k]->AddInstances(All, false, true);
 	}
 }
