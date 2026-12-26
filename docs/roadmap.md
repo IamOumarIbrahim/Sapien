@@ -9,6 +9,8 @@
 
 ## v0.1.0 Setup and movement
 
+**Systems:** Movement, pickup
+
 Set up the project and Git, then walk, run and pick up.
 
 **Done when:** The packaged build runs.
@@ -18,6 +20,8 @@ Set up the project and Git, then walk, run and pick up.
 **Materials:** One test item
 
 ## v0.2.0 Gathering
+
+**Systems:** Gathering, inventory, item definitions
 
 Item sketch, gathering and inventory.
 
@@ -29,6 +33,8 @@ Item sketch, gathering and inventory.
 
 ## v0.3.0 Spear
 
+**Systems:** Crafting, weapons (spear)
+
 Craft, stab and throw a spear, with hand animations.
 
 **Done when:** Hitting a target feels good.
@@ -38,6 +44,8 @@ Craft, stab and throw a spear, with hand animations.
 **Materials:** Flint, Cord, Long pole, Spear point, Stone spear
 
 ## v0.4.0 Boar
+
+**Systems:** Land combat, creature states
 
 Boar state diagram: wander, flee, charge and die.
 
@@ -49,6 +57,8 @@ Boar state diagram: wander, flee, charge and die.
 
 ## v0.5.0 Survival
 
+**Systems:** Hunger, food, animal processing, campfire
+
 Butcher, cook and eat, with hunger, health and a basic campfire.
 
 **Done when:** Ignoring food has a cost.
@@ -58,6 +68,8 @@ Butcher, cook and eat, with hunger, health and a basic campfire.
 **Materials:** Knife, Firewood, Boar meat, Cooked meat, Boar hide, Fat, Guts, Rotten meat, Blade, Handle, Fire drill
 
 ## v0.6.0 Forest test
+
+**Systems:** Performance test only
 
 Small realistic forest with fire and fog.
 
@@ -69,6 +81,8 @@ Small realistic forest with fire and fog.
 
 ## v0.7.0 Night
 
+**Systems:** Day/night cycle, torch, night audio
+
 Day and night (15 minutes per cycle), torch, sounds and tracks.
 
 **Done when:** Night is tense without an attack.
@@ -78,6 +92,8 @@ Day and night (15 minutes per cycle), torch, sounds and tracks.
 **Materials:** Resin, Torch
 
 ## v0.8.0 Creature
+
+**Systems:** Night stalker, fire fear
 
 Creature that stalks, fears fire, attacks and learns.
 
@@ -89,6 +105,8 @@ Creature that stalks, fears fire, attacks and learns.
 
 ## v0.9.0 Camp
 
+**Systems:** Camp improvement, tribe members
+
 Shelter, fence, traps and 2 or 3 people.
 
 **Done when:** You care about defending it.
@@ -98,6 +116,8 @@ Shelter, fence, traps and 2 or 3 people.
 **Materials:** Rope, Large stone, Stake trap
 
 ## v0.10.0 Dog
+
+**Systems:** Dog
 
 Befriend and pet the dog, which follows and growls.
 
@@ -109,6 +129,8 @@ Befriend and pet the dog, which follows and growls.
 
 ## v0.11.0 Visuals and story
 
+**Systems:** HUD, menus, cutscene
+
 Final art, HUD, menus and cutscene.
 
 **Done when:** It looks like one game.
@@ -118,6 +140,8 @@ Final art, HUD, menus and cutscene.
 **Materials:** None
 
 ## v1.0.0 First maintainable build
+
+**Systems:** Save and load, sound mix, tests
 
 Saves, sound mix, bug fixes, clean code and tests for the core loop.
 
@@ -129,6 +153,8 @@ Saves, sound mix, bug fixes, clean code and tests for the core loop.
 
 ## v1.1.0 Health and hygiene
 
+**Systems:** Drinking, injury, food poisoning, healing, hygiene, disposal
+
 Drinking, injury, fall damage, food poisoning, herbs, medicine with side effects, cleaning and waste disposal.
 
 **Done when:** A wound or dirty camp has lasting consequences.
@@ -138,6 +164,8 @@ Drinking, injury, fall damage, food poisoning, herbs, medicine with side effects
 **Materials:** Dirty water, Clean water, Yarrow, Willow bark, Plantain leaf, Mint, Chamomile, Poppy, Bandage, Poultice, Herbal tea, Charcoal dose, Splint, Soapwort, Large leaves, Moss, Leaves, Sand, Spoiled plants, Broken tool, Offal, Berries, Poisonous berries, Mushroom, Poisonous mushroom, Greens, Roots, Wild onion, Wild garlic, Sleeping draught, Lye, Soap, Broom, Spade, Comb, Tooth stick, Cloth, Twig
 
 ## v1.2.0 Crafting and clothing
+
+**Systems:** Craftsmanship, cloth making, clothing, animal processing, cutting and chopping
 
 Material quality, simple cloth, hide making, containers, clothing and cutting wood.
 
@@ -149,6 +177,8 @@ Material quality, simple cloth, hide making, containers, clothing and cutting wo
 
 ## v1.3.0 Ranged and night hunting
 
+**Systems:** Bows and arrows, stealth, night hunting, night attacks, crow
+
 Bows, arrows, stealth, snares, night hunting and night attacks on the camp.
 
 **Done when:** Sneaking and aim beat running in.
@@ -158,6 +188,8 @@ Bows, arrows, stealth, snares, night hunting and night attacks on the camp.
 **Materials:** Obsidian, Arrowhead, Arrow shaft, Bowstring, Bow, Arrow, Sling, Throwing stone, Club, Wooden spear, Snare, Lamp, Wolf meat, Goose meat, Crow meat, Porcupine meat, Goose egg, Wolf pelt, Fang, Skull, Goose feather, Crow feather, Quill, Animal dung, Bone whistle, Fur cloak, Bone-tipped spear, Fire arrow, Quiver, Decoy, Game call, Rattle alarm, Palisade stake, Food scraps
 
 ## v1.4.0 Camp life
+
+**Systems:** Acceptance, trust, relationships, gossip, favours, punishment, group hunting
 
 Acceptance tasks, trust and betrayal, gossip, relationships, group dynamics, favours, lending, punishment, gatherings and group hunts.
 
@@ -169,6 +201,8 @@ Acceptance tasks, trust and betrayal, gossip, relationships, group dynamics, fav
 
 ## v1.5.0 Water and shore
 
+**Systems:** Swimming, fishing, sea and shore hazards
+
 Rivers, coast, swimming, fishing and sea hazards.
 
 **Done when:** Fishing feeds you but the water can hurt you.
@@ -178,6 +212,8 @@ Rivers, coast, swimming, fishing and sea hazards.
 **Materials:** Salt water, Salt, Seaweed, Driftwood, Catfish, Stingray meat, Shark meat, Crocodile meat, Turtle meat, Crab, Shellfish, Turtle egg, Crocodile skin, Shark skin, Ray skin, Fish skin, Crocodile tooth, Shark tooth, Stingray barb, Fish spine, Crab shell, Seashell, Turtle shell, Cup, Fishing hook, Fishing line, Harpoon, Net, Cooked fish, Smoked fish, Earthworm, Fish trap, Float, Sinker, Raft
 
 ## v1.6.0 Seasons and food
+
+**Systems:** Seasons, farming, brewing
 
 Seasons (1 hour each), farming, brewing, food storage and pests.
 
@@ -189,6 +225,8 @@ Seasons (1 hour each), farming, brewing, food storage and pests.
 
 ## v1.7.0 Wild lands
 
+**Systems:** Larger world, dangerous animals
+
 Larger world with swamps, cliffs and more dangerous animals.
 
 **Done when:** Each region needs its own preparation.
@@ -198,6 +236,8 @@ Larger world with swamps, cliffs and more dangerous animals.
 **Materials:** Snake meat, Ibex meat, Bear meat, Predator meat, Ibex hide, Ibex horn, Hyena pelt, Bear pelt, Snake skin, Viper venom, Claw, Poisoned arrow
 
 ## v1.8.0 Great beasts
+
+**Systems:** Group hunting of great beasts
 
 Group hunts for mammoth and ambushes by big cats.
 
@@ -209,6 +249,8 @@ Group hunts for mammoth and ambushes by big cats.
 
 ## v2.0.0 Final
 
+**Systems:** Balance and performance
+
 Balance, performance, final art and story, and the Windows build.
 
 **Done when:** You are happy to call it finished.
@@ -216,6 +258,10 @@ Balance, performance, final art and story, and the Windows build.
 **Creatures:** None
 
 **Materials:** None
+
+## Unscheduled systems
+
+Built partly or listed in `systems.md`, with no version yet: moon cycle, weather, natural disasters, eclipses, tribal raids.
 
 ## Git
 
