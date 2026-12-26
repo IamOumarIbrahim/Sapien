@@ -1,6 +1,7 @@
 // Picking up, equipping and using items: chopping, butchering, shooting, eating and crafting.
 #include "SapienCharacter.h"
 #include "SapienConsumeComponent.h"
+#include "SapienFirstPersonRigComponent.h"
 #include "Audio/SapienAudioSubsystem.h"
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -136,7 +137,7 @@ bool ASapienCharacter::Butcher(ASapienEntityActor& Carcass)
 	const int32 Count = Carcass.Meat;
 	Carcass.Meat = 0;
 	for (int32 i = 0; i < Count; ++i) GiveItem(Cut);
-	Consume->Thrust();
+	if (FPRig) FPRig->Attack(false);
 	USapienAudioSubsystem::Cue(this, TEXT("eat_tear"), 0.9f);
 	Notify(FString::Printf(TEXT("Butchered: %d x %s"), Count, *Cut));
 	return true;
@@ -188,7 +189,7 @@ bool ASapienCharacter::UseHeldItem()
 	if (Item != TEXT("Stone Axe")) return false;
 	if (Now < NextUse || StaminaBar < 6.f) return true;
 	NextUse = Now + 0.8;
-	Consume->Thrust();
+	if (FPRig) FPRig->Attack(false);
 	ConsumeStamina(6.f);
 	USapienAudioSubsystem::Cue(this, TEXT("swing"), 0.7f);
 	if (ASapienEntityActor* Carcass = FocusedCarcass())

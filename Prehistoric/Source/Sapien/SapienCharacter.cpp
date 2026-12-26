@@ -764,18 +764,13 @@ bool ASapienCharacter::IsHolding(const TCHAR* Item) const
 
 void ASapienCharacter::UpdateHeldItem()
 {
-<<<<<<< HEAD
 	if (FPRig->Owns())   // the arm rig holds everything in its hands
 	{
 		HeldMesh->SetVisibility(false);
 		return;
 	}
-	const bool bSpear = IsHolding(TEXT("Flint Spear"));
-	if (bSpear && !HeldMesh->GetStaticMesh())
-=======
 	const FString Item = HeldItemName();
 	if (Item != ShownItem)
->>>>>>> feat/ui-inventory-debug
 	{
 		ShownItem = Item;
 		UStaticMesh* Model = Item.IsEmpty() ? nullptr : SapienItems::Mesh(Item);

@@ -22,7 +22,7 @@
 
 namespace
 {
-	const SapienTerrain::Vertex& VertexAt(const FVector& P)
+	const SapienTerrain::Vertex& SurvivalVertexAt(const FVector& P)
 	{
 		namespace T = SapienTerrain;
 		return T::Get().Inner.At(FMath::Clamp(FMath::RoundToInt((P.X * 0.01f - T::X0) / T::Step), 0, T::NX - 1),
@@ -128,7 +128,7 @@ void ASapienCharacter::TickEnvironment(float DeltaSeconds)
 		FHitResult Roof;
 		FCollisionQueryParams Query;
 		Query.AddIgnoredActor(this);
-		bShaded = VertexAt(Here).Forest > 0.45f
+		bShaded = SurvivalVertexAt(Here).Forest > 0.45f
 			|| GetWorld()->LineTraceSingleByChannel(Roof, Here + FVector(0, 0, 100), Here + FVector(0, 0, 2500), ECC_Visibility, Query);
 	}
 
@@ -154,7 +154,7 @@ void ASapienCharacter::TickEnvironment(float DeltaSeconds)
 	ShiverAmount = FMath::Clamp((36.2f - BodyTemp) / 3.f, 0.f, 1.f);
 	HeatAmount = FMath::Clamp((BodyTemp - 37.8f) / 2.2f, 0.f, 1.f);
 
-	const SapienTerrain::Vertex& V = VertexAt(Here);
+	const SapienTerrain::Vertex& V = SurvivalVertexAt(Here);
 	const bool bDeepSnow = !bSwim && V.Snow > 0.6f;
 	const bool bMud = !bSwim && V.Wet > 0.6f && V.Sand < 0.5f && V.Snow < 0.35f;
 	EnvFoodMult = 1.f + FMath::Min(Cold, 5.f) * 0.12f;
@@ -338,7 +338,7 @@ ESapienSurface ASapienCharacter::SurfaceBelow(float* OutWaterDepthCm) const
 	{
 		On = Hit.GetComponent()->GetName();
 	}
-	const SapienTerrain::Vertex& V = VertexAt(Here);
+	const SapienTerrain::Vertex& V = SurvivalVertexAt(Here);
 	if (On.StartsWith(TEXT("Outcrop")) || On.StartsWith(TEXT("Talus")) || On.StartsWith(TEXT("Mossy")) || On.StartsWith(TEXT("Shore")) || V.Rock > 0.5f || V.Ice > 0.5f) return ESapienSurface::Rock;
 	if (V.Snow > 0.35f) return ESapienSurface::Snow;
 	if (V.Sand > 0.5f) return ESapienSurface::Sand;
