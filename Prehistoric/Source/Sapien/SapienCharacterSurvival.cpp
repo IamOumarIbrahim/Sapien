@@ -425,7 +425,7 @@ bool ASapienCharacter::TryEatOrDrink()
 	{
 		for (TActorIterator<ASapienEntityActor> It(GetWorld()); It; ++It)
 		{
-			if (!It->IsAlive() && It->bHasHealth && It->Meat > 0 && FVector::Dist2D(Location, It->GetActorLocation()) < 260.f)
+			if (!It->IsAlive() && It->bHasHealth && It->Meat > 0 && FVector::Dist2D(Location, It->GetActorLocation()) < It->EatReach())
 			{
 				--It->Meat;
 				// Food arrives with each bite; without the arm assets it is granted at once.
