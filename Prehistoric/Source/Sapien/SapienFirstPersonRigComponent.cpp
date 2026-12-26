@@ -22,7 +22,7 @@
 
 namespace
 {
-	const TCHAR* Dir = TEXT("/Game/Characters/FPArms/");
+	const TCHAR* FPArmsDir = TEXT("/Game/Characters/FPArms/");
 	constexpr float ViewFov = 80.f;   // the clips are framed for this first-person field of view
 
 	/** Inventory name to clip prefix. */
@@ -88,7 +88,7 @@ bool USapienFirstPersonRigComponent::Prepare()
 	if (bPrepared) return Arms != nullptr;
 	bPrepared = true;
 	ASapienCharacter* Owner = Character();
-	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%sSK_FPArms.SK_FPArms"), Dir));
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%sSK_FPArms.SK_FPArms"), FPArmsDir));
 	if (!Mesh || !Owner)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("FPRig: arm assets missing, keeping the template view"));
@@ -133,7 +133,7 @@ bool USapienFirstPersonRigComponent::Play(FName Clip, bool bLoop)
 	TObjectPtr<UAnimSequence>& Found = Clips.FindOrAdd(Clip);
 	if (!Found)
 	{
-		Found = LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%sA_FP_%s.A_FP_%s"), Dir, *Clip.ToString(), *Clip.ToString()));
+		Found = LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("%sA_FP_%s.A_FP_%s"), FPArmsDir, *Clip.ToString(), *Clip.ToString()));
 	}
 	if (!Found)
 	{
